@@ -759,7 +759,32 @@ portalConfig: {
     // 5. GENERATOR BERITA ACARA (BAP) PDF OTOMATIS
     // Penandatangan = Petugas Urutan Ke-1 (Indeks 0) yang diinput Admin Bidang
     // ========================================================================
-    function generateBeritaAcaraPDF(ticketId) {
+function loadPdfLogoDataUrl_(src) {
+      return new Promise((resolve) => {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => {
+          try {
+            const canvas = document.createElement('canvas');
+            canvas.width = img.naturalWidth || img.width;
+            canvas.height = img.naturalHeight || img.height;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0);
+            resolve({
+              dataUrl: canvas.toDataURL('image/png'),
+              width: canvas.width,
+              height: canvas.height
+            });
+          } catch (e) {
+            resolve(null);
+          }
+        };
+        img.onerror = () => resolve(null);
+        img.src = src;
+      });
+    }
+
+    async function generateBeritaAcaraPDF(ticketId) {
       const t = state.complaints.find((c) => c.id === ticketId);
       if (!t) {
         showToast('Data tiket tidak ditemukan.', 'error');
@@ -771,6 +796,9 @@ portalConfig: {
       }
 
       try {
+        let logoInfo = await loadPdfLogoDataUrl_('logo-pemkot.png');
+        if (!logoInfo) logoInfo = await loadPdfLogoDataUrl_('logo-pemkot.jpg');
+
         const jsPDF = window.jspdf.jsPDF;
         const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
         const pageW = 210;
@@ -785,30 +813,61 @@ portalConfig: {
           }
         };
 
-        // Kop Surat Resmi
+        // Kop Surat Resmi Pemerintah Kota Lubuk Linggau (Di Atas Garis Ganda)
+        const kopTopY = 13.5;
+        const maxLogoW = 19;
+        const maxLogoH = 21;
+        let textCenterX = pageW / 2;
+
+        if (logoInfo && logoInfo.dataUrl) {
+          const ratio = logoInfo.width / (logoInfo.height || 1);
+          let drawW = maxLogoW;
+          let drawH = drawW / ratio;
+          if (drawH > maxLogoH) {
+            drawH = maxLogoH;
+            drawW = drawH * ratio;
+          }
+          const logoX = margin;
+          const logoY = kopTopY + (maxLogoH - drawH) / 2;
+          doc.addImage(logoInfo.dataUrl, 'PNG', logoX, logoY, drawW, drawH);
+          textCenterX = (margin + drawW + 3 + (pageW - margin)) / 2;
+        }
+
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(13);
-        doc.text('SATUAN POLISI PAMONG PRAJA', pageW / 2, y, { align: 'center' });
-        y += 5.5;
-        doc.setFontSize(9.5);
-        doc.text('SISTEM INFORMASI JEJARING UNGGAHAN ADUAN & RESPONS APARATUR (SI-JUARA POL PP)', pageW / 2, y, { align: 'center' });
-        y += 4;
-        doc.setLineWidth(0.8);
+        doc.text('PEMERINTAH KOTA LUBUK LINGGAU', textCenterX, 19, { align: 'center' });
+        doc.setFontSize(15);
+        doc.text('SATUAN POLISI PAMONG PRAJA', textCenterX, 25.5, { align: 'center' });
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(9.2);
+        doc.text('Jalan Garuda No. 34 Kelurahan Kayu Ara Lubuk Linggau Barat I 31615', textCenterX, 31, { align: 'center' });
+
+        y = 35.5;
+        doc.setLineWidth(0.9);
         doc.line(margin, y, pageW - margin, y);
-        y += 1.2;
+        y += 1.3;
         doc.setLineWidth(0.3);
         doc.line(margin, y, pageW - margin, y);
-        y += 9;
+        y += 7.5;
 
-        // Judul
+        // Header Sistem SI-JUARA POL PP (Dipindahkan ke Bawah Garis Ganda)
         doc.setFont('helvetica', 'bold');
-        doc.setFontSize(12);
+        doc.setFontSize(11);
+        doc.text('SATUAN POLISI PAMONG PRAJA', pageW / 2, y, { align: 'center' });
+        y += 4.8;
+        doc.setFontSize(9);
+        doc.text('SISTEM INFORMASI JEJARING UNGGAHAN ADUAN & RESPONS APARATUR (SI-JUARA POL PP)', pageW / 2, y, { align: 'center' });
+        y += 8.5;
+
+        // Judul Berita Acara
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(11.5);
         doc.text('BERITA ACARA TINDAK LANJUT PENGADUAN MASYARAKAT', pageW / 2, y, { align: 'center' });
-        y += 5.5;
+        y += 5.2;
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(9.5);
         doc.text('Nomor: BAP / ' + t.id, pageW / 2, y, { align: 'center' });
-        y += 9;
+        y += 8.5;
 
         const nowLabel = formatIndonesianDateTime(new Date()).dateLabel;
         const intro = 'Pada hari ini, ' + nowLabel + ', telah disusun Berita Acara Tindak Lanjut Pengaduan Masyarakat yang masuk melalui layanan SI-JUARA POL PP dengan rincian data sebagai berikut:';
@@ -933,6 +992,9 @@ portalConfig: {
         doc.text(closingLines, margin, y);
         y += closingLines.length * 4.8 + 10;
 
+        // Pastikan blok tanda tangan tidak terpotong ganti halaman
+        checkPage(45);
+
         // Blok Tanda Tangan: Petugas Pertama (Indeks 0)
         const signer = petugasList.length > 0 ? petugasList[0] : null;
         const signerName = signer ? signer.name : (state.currentUser ? state.currentUser.name : 'Petugas Lapangan');
@@ -940,10 +1002,13 @@ portalConfig: {
         const signerJabatan = signer && signer.jabatan ? signer.jabatan : 'Petugas Penanggung Jawab Lapangan';
         const signerBidang = signer && signer.bidang ? signer.bidang : (Array.isArray(t.disposisi) && t.disposisi[0] ? t.disposisi[0] : 'Satuan Polisi Pamong Praja');
 
+        // Format formal: "Lubuk Linggau, 12 Desember 2026" (menghapus nama hari di depan)
+        const tglTanpaHari = nowLabel.indexOf(', ') !== -1 ? nowLabel.split(', ').slice(1).join(', ') : nowLabel;
+
         const sigX = pageW - margin - 68;
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(9.2);
-        doc.text(nowLabel, sigX, y);
+        doc.text('Lubuk Linggau, ' + tglTanpaHari, sigX, y);
         y += 4.8;
         doc.setFont('helvetica', 'bold');
         doc.text('Yang Membuat Berita Acara,', sigX, y);
@@ -961,6 +1026,152 @@ portalConfig: {
           y += 5;
           doc.setFont('helvetica', 'normal');
           doc.text(signerNip, sigX, y);
+        }
+
+        // Halaman Lampiran Dokumentasi Foto Sebelum & Sesudah (jika ada foto)
+        const hasBefore = Boolean(t.beforeImg && String(t.beforeImg).trim());
+        const hasAfter = Boolean(t.afterImg && String(t.afterImg).trim());
+
+        if (hasBefore || hasAfter) {
+          const loadDriveEvidenceForPdf = async (url) => {
+            if (!url || !String(url).trim()) return { empty: true };
+            try {
+              const res = await callServer('getDriveImageBase64', String(url).trim());
+              if (!res || !res.success || !res.dataUrl) {
+                return {
+                  error: true,
+                  message: res && res.isNotImage
+                    ? 'Lampiran bukan berupa gambar (' + (res.fileName || res.mimeType || 'file') + ')'
+                    : 'Foto tidak dapat dimuat dari Google Drive.'
+                };
+              }
+              return await new Promise((resolve) => {
+                const img = new Image();
+                img.onload = () => {
+                  try {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = img.naturalWidth || img.width;
+                    canvas.height = img.naturalHeight || img.height;
+                    const ctx = canvas.getContext('2d');
+                    ctx.fillStyle = '#FFFFFF';
+                    ctx.fillRect(0, 0, canvas.width, canvas.height);
+                    ctx.drawImage(img, 0, 0);
+                    resolve({
+                      dataUrl: canvas.toDataURL('image/jpeg', 0.85),
+                      width: canvas.width,
+                      height: canvas.height
+                    });
+                  } catch (e) {
+                    resolve({ error: true, message: 'Gagal memproses format foto.' });
+                  }
+                };
+                img.onerror = () => resolve({ error: true, message: 'File foto tidak dapat dibaca.' });
+                img.src = res.dataUrl;
+              });
+            } catch (err) {
+              return { error: true, message: 'Gagal mengambil foto dari server.' };
+            }
+          };
+
+          showLoader('Menyusun Lampiran Foto...', 'Mengambil dokumentasi Sebelum & Sesudah dari Google Drive');
+          let beforePhoto = { empty: true };
+          let afterPhoto = { empty: true };
+          try {
+            const results = await Promise.all([
+              hasBefore ? loadDriveEvidenceForPdf(t.beforeImg) : Promise.resolve({ empty: true }),
+              hasAfter ? loadDriveEvidenceForPdf(t.afterImg) : Promise.resolve({ empty: true })
+            ]);
+            beforePhoto = results[0];
+            afterPhoto = results[1];
+          } finally {
+            hideLoader();
+          }
+
+          doc.addPage();
+          let ly = 18;
+
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(11.5);
+          doc.text('LAMPIRAN DOKUMENTASI LAPANGAN', pageW / 2, ly, { align: 'center' });
+          ly += 5.2;
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(9.5);
+          doc.text('Berita Acara Nomor: BAP / ' + t.id, pageW / 2, ly, { align: 'center' });
+          ly += 4;
+          doc.setLineWidth(0.5);
+          doc.line(margin, ly, pageW - margin, ly);
+          ly += 8;
+
+          const drawPhotoSection = (titleText, photoObj, emptyNote, captionText, topY) => {
+            const boxH = 96;
+            const headerH = 8;
+
+            // Header bar kotak foto
+            doc.setFillColor(241, 245, 249);
+            doc.setDrawColor(148, 163, 184);
+            doc.setLineWidth(0.3);
+            doc.rect(margin, topY, contentW, headerH, 'FD');
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(9.2);
+            doc.setTextColor(15, 23, 42);
+            doc.text(titleText, margin + 3, topY + 5.3);
+
+            // Bingkai area foto
+            const imgAreaY = topY + headerH;
+            const imgAreaH = boxH - headerH;
+            doc.rect(margin, imgAreaY, contentW, imgAreaH, 'S');
+
+            if (photoObj && photoObj.dataUrl) {
+              const pad = 3;
+              const maxW = contentW - pad * 2;
+              const maxH = imgAreaH - pad * 2;
+              const ratio = photoObj.width / (photoObj.height || 1);
+              let drawW = maxW;
+              let drawH = drawW / ratio;
+              if (drawH > maxH) {
+                drawH = maxH;
+                drawW = drawH * ratio;
+              }
+              const drawX = margin + (contentW - drawW) / 2;
+              const drawY = imgAreaY + (imgAreaH - drawH) / 2;
+              doc.addImage(photoObj.dataUrl, 'JPEG', drawX, drawY, drawW, drawH);
+            } else {
+              doc.setFont('helvetica', 'italic');
+              doc.setFontSize(9);
+              doc.setTextColor(100, 116, 139);
+              const msg = photoObj && photoObj.error ? photoObj.message : emptyNote;
+              doc.text(msg, pageW / 2, imgAreaY + imgAreaH / 2, { align: 'center' });
+            }
+
+            // Keterangan kecil di bawah bingkai
+            doc.setTextColor(51, 65, 85);
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(8.2);
+            const capLines = doc.splitTextToSize(captionText, contentW);
+            doc.text(capLines, margin, topY + boxH + 4.5);
+            doc.setTextColor(0, 0, 0);
+
+            return topY + boxH + capLines.length * 3.8 + 8;
+          };
+
+          const beforeCaption = 'Lokasi: ' + (t.location || '-') + '  |  Waktu Lapor: ' + (t.timestamp || '-');
+          const afterCaption = 'Status Terakhir: ' + (t.status || '-') + (t.geoTag ? '  |  Koordinat/GeoTag: ' + t.geoTag : '');
+
+          ly = drawPhotoSection(
+            '1. DOKUMENTASI SEBELUM TINDAK LANJUT (KONDISI AWAL)',
+            beforePhoto,
+            '(Tidak ada foto bukti awal dari pelapor)',
+            beforeCaption,
+            ly
+          );
+
+          drawPhotoSection(
+            '2. DOKUMENTASI SESUDAH TINDAK LANJUT (HASIL PENANGANAN)',
+            afterPhoto,
+            '(Belum ada dokumentasi foto hasil tindak lanjut)',
+            afterCaption,
+            ly
+          );
         }
 
         doc.save('Berita_Acara_' + t.id + '.pdf');
