@@ -1,0 +1,2850 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SI-JUARA POL PP — Sistem Informasi Jejaring Unggahan Aduan & Respons Aparatur</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet" />
+
+  <script>
+    function applyTailwindConfig() {
+      if (typeof tailwind !== 'undefined') {
+        tailwind.config = {
+          theme: {
+            extend: {
+              fontFamily: {
+                sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif']
+              },
+              colors: {
+                primary: '#0F172A',
+                secondary: '#0EA5E9',
+                accent: '#E11D48',
+                surface: '#F0F9FF',
+                dark: '#020617',
+                graylight: '#F8FAFC'
+              }
+            }
+          }
+        };
+      }
+    }
+  </script>
+  <script src="https://cdn.tailwindcss.com" onload="applyTailwindConfig()"></script>
+  <script>applyTailwindConfig();</script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+      background-color: #F8FAFC;
+      color: #0F172A;
+    }
+    .chat-scroll::-webkit-scrollbar,
+    .custom-scroll::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .chat-scroll::-webkit-scrollbar-thumb,
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: #CBD5E1;
+      border-radius: 9999px;
+    }
+    @keyframes fadeSlideUp {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-fade-up {
+      animation: fadeSlideUp 0.22s ease-out forwards;
+    }
+    @keyframes bounceDot {
+      0%, 80%, 100% { transform: scale(0.6); opacity: 0.4; }
+      40% { transform: scale(1); opacity: 1; }
+    }
+    .typing-dot {
+      display: inline-block;
+      width: 6px;
+      height: 6px;
+      border-radius: 9999px;
+      background: #0EA5E9;
+      animation: bounceDot 1.2s infinite ease-in-out both;
+    }
+    .typing-dot:nth-child(2) { animation-delay: 0.16s; }
+    .typing-dot:nth-child(3) { animation-delay: 0.32s; }
+    .bg-primary { background-color: #0F172A; }
+    .bg-dark { background-color: #020617; }
+    .bg-secondary { background-color: #0EA5E9; }
+    .bg-accent { background-color: #E11D48; }
+    .bg-surface { background-color: #F0F9FF; }
+    .bg-graylight { background-color: #F8FAFC; }
+    .text-primary { color: #0F172A; }
+    .text-secondary { color: #0EA5E9; }
+    .text-accent { color: #E11D48; }
+    .from-dark { background-color: #0F172A; }
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #ffffff !important; }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col bg-graylight text-primary antialiased">
+
+  <div id="globalLoader" class="hidden fixed inset-0 z-[100] bg-dark/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl px-6 py-5 flex items-center gap-4 max-w-sm w-full border border-slate-100">
+      <div class="w-10 h-10 rounded-full border-4 border-surface border-t-secondary animate-spin shrink-0"></div>
+      <div>
+        <p id="loaderTitle" class="font-bold text-primary text-sm">Memproses Permintaan...</p>
+        <p id="loaderSub" class="text-xs text-slate-500 mt-0.5">Menghubungkan ke server Google Apps Script</p>
+      </div>
+    </div>
+  </div>
+
+  <div id="toastContainer" class="fixed top-4 right-4 z-[110] flex flex-col gap-2 max-w-sm w-[calc(100%-2rem)] pointer-events-none"></div>
+
+  <div id="appRoot" class="flex-1 flex flex-col"></div>
+
+  <div id="modalRoot"></div>
+
+  <script>
+    // ========================================================================
+    // 1. KONSTANTA & KAMUS KEARIFAN LOKAL SUMATERA SELATAN (AI JUARA-BOT)
+    // ========================================================================
+    
+const STORAGE_KEY = 'SIJUARA_POLPP_SESSION_V2';
+    const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxGnbCygOO6fGLQcVH0SXesuMOZcBuPDZ_SYl1_U-iqsBkagXzIjyV8YPsJ6uFB-8fJ/exec';
+
+    const BIDANG_LIST = [
+      'Bidang Ketertiban Umum',
+      'Bidang Penegakan Perundang-Undangan Daerah',
+      'Bidang Pengembangan Sumber Daya Manusia',
+      'Sekretariat'
+    ];
+
+    const REGISTER_UNIT_OPTIONS = [
+      { label: 'Admin Teknis Pusat (Verifikator)', role: 'Admin Teknis', bidang: 'Distribusi & Verifikasi Laporan' },
+      { label: 'Akun Pimpinan (Eksekutif)', role: 'Pimpinan', bidang: 'Monitoring Executive' },
+      { label: 'Bidang Ketertiban Umum', role: 'Admin Bidang', bidang: 'Bidang Ketertiban Umum' },
+      { label: 'Bidang Penegakan Perundang-Undangan Daerah', role: 'Admin Bidang', bidang: 'Bidang Penegakan Perundang-Undangan Daerah' },
+      { label: 'Bidang Pengembangan Sumber Daya Manusia', role: 'Admin Bidang', bidang: 'Bidang Pengembangan Sumber Daya Manusia' },
+      { label: 'Sekretariat', role: 'Admin Bidang', bidang: 'Sekretariat' }
+    ];
+
+    const OTP_CODE = '123456';
+
+    const SUMSEL_GLOSSARY = [
+      { local: 'tolong nian', indo: 'mohon sangat / sangat minta tolong' },
+      { local: 'dak pacak lewat', indo: 'tidak bisa melintas / jalan terhalang' },
+      { local: 'dak katek izin', indo: 'tidak memiliki izin resmi' },
+      { local: 'katek izin', indo: 'tidak memiliki izin' },
+      { local: 'ribut nian', indo: 'sangat ribut / sangat gaduh' },
+      { local: 'bising nian', indo: 'sangat bising / berisik sekali' },
+      { local: 'sempit nian', indo: 'sangat sempit / menghalangi jalan' },
+      { local: 'malam buto', indo: 'larut malam / tengah malam' },
+      { local: 'siang bolong', indo: 'tengah hari' },
+      { local: 'wong gilo', indo: 'ODGJ / orang dengan gangguan jiwa' },
+      { local: 'orang gilo', indo: 'ODGJ / orang dengan gangguan jiwa' },
+      { local: 'wong edan', indo: 'ODGJ / orang dengan gangguan jiwa' },
+      { local: 'wong mabok', indo: 'orang mabuk minuman keras' },
+      { local: 'wong mabuk', indo: 'orang mabuk minuman keras' },
+      { local: 'mabok tuak', indo: 'mabuk minuman keras tradisional (tuak)' },
+      { local: 'minum tuak', indo: 'mengonsumsi minuman keras tradisional (tuak)' },
+      { local: 'organ tunggal', indo: 'hiburan musik organ tunggal (OT)' },
+      { local: 'orgen tunggal', indo: 'hiburan musik organ tunggal (OT)' },
+      { local: 'banyu naek', indo: 'air naik / banjir meluap' },
+      { local: 'banyu meluap', indo: 'air meluap / banjir' },
+      { local: 'batang roboh', indo: 'pohon tumbang' },
+      { local: 'kayu tumbang', indo: 'pohon tumbang' },
+      { local: 'api besak', indo: 'kebakaran besar' },
+      { local: 'umah rubuh', indo: 'rumah roboh' },
+      { local: 'depan umah', indo: 'depan rumah' },
+      { local: 'dekat pasar', indo: 'dekat area pasar' },
+      { local: 'nutup jalan', indo: 'menutup akses jalan' },
+      { local: 'ngalang jalan', indo: 'menghalangi badan jalan' },
+      { local: 'bedagang di pinggir', indo: 'berjualan di bahu jalan/trotoar' },
+      { local: 'jualan di pinggir', indo: 'berjualan di bahu jalan/trotoar' },
+      { local: 'galak malak', indo: 'sering memalak / memeras warga' },
+      { local: 'tukang palak', indo: 'pelaku pemalakan / pungli' },
+      { local: 'minta duit paksa', indo: 'memeras / meminta uang secara paksa' },
+      { local: 'bawa sajam', indo: 'membawa senjata tajam' },
+      { local: 'bawak sajam', indo: 'membawa senjata tajam' },
+      { local: 'bawa parang', indo: 'membawa senjata tajam (parang)' },
+      { local: 'bawak parang', indo: 'membawa senjata tajam (parang)' },
+      { local: 'bawa laduk', indo: 'membawa senjata tajam (golok/parang)' },
+      { local: 'bawa kuduk', indo: 'membawa senjata tajam (parang pendek)' },
+      { local: 'ngelem aibon', indo: 'menghirup lem (penyalahgunaan zat)' },
+      { local: 'ngisep lem', indo: 'menghirup lem (penyalahgunaan zat)' },
+      { local: 'kosan bebas', indo: 'indekos bebas rawan asusila' },
+      { local: 'kos bebas', indo: 'indekos bebas rawan asusila' },
+      { local: 'kumpul kebo', indo: 'tinggal bersama tanpa ikatan sah / asusila' },
+      { local: 'sabung ayam', indo: 'perjudian adu ayam' },
+      { local: 'anak jalanan', indo: 'anak jalanan (anjal)' },
+      { local: 'buang sampah sembarangan', indo: 'membuang sampah tidak pada tempatnya' },
+      { local: 'bakar sampah', indo: 'membakar sampah menimbulkan asap mengganggu' },
+      { local: 'got mampet', indo: 'saluran drainase tersumbat' },
+      { local: 'siring mampet', indo: 'saluran drainase/selokan tersumbat' },
+      { local: 'sapi lepas', indo: 'hewan ternak sapi berkeliaran bebas di jalan' },
+      { local: 'kambing lepas', indo: 'hewan ternak kambing berkeliaran bebas di jalan' },
+      { local: 'kerbau lepas', indo: 'hewan ternak kerbau berkeliaran bebas di jalan' },
+      { local: 'bangunan liar', indo: 'bangunan tanpa izin / melanggar sempadan' },
+      { local: 'bedeng liar', indo: 'lapak/bangunan semi permanen liar' },
+      { local: 'parkir liar', indo: 'parkir tidak resmi / menghambat lalu lintas' },
+      { local: 'jukir liar', indo: 'juru parkir ilegal / tanpa izin' },
+      { local: 'pasar tumpah', indo: 'pedagang pasar meluber ke badan jalan' },
+      { local: 'balap liar', indo: 'balapan kendaraan bermotor ilegal' },
+      { local: 'knalpot brong', indo: 'knalpot bising tidak standar' },
+      { local: 'galak bekelahi', indo: 'sering berkelahi / tawuran' },
+      { local: 'nak bekelahi', indo: 'hendak berkelahi / keributan' },
+      { local: 'dak terti', indo: 'tidak mengerti / tidak patuh aturan' },
+      { local: 'dak lemak', indo: 'tidak nyaman / mengganggu ketentraman' },
+      { local: 'jago malam', indo: 'ronda malam / linmas' },
+      { local: 'wong', indo: 'orang' },
+      { local: 'jemau', indo: 'orang (Besemah/Lahat)' },
+      { local: 'jemo', indo: 'orang (Besemah/Lahat)' },
+      { local: 'budak', indo: 'anak muda / remaja / anak-anak' },
+      { local: 'bebalah', indo: 'bertengkar / ribut mulut' },
+      { local: 'bebala', indo: 'bertengkar / ribut' },
+      { local: 'begoco', indo: 'berkelahi / baku hantam' },
+      { local: 'bekelai', indo: 'berkelahi' },
+      { local: 'belago', indo: 'berkelahi / bentrok' },
+      { local: 'betinju', indo: 'berkelahi fisik' },
+      { local: 'ngamuk', indo: 'mengamuk / bertindak agresif' },
+      { local: 'ngerecoki', indo: 'mengganggu / mengusik ketertiban' },
+      { local: 'meributi', indo: 'membuat keributan' },
+      { local: 'geger', indo: 'gaduh / heboh keributan' },
+      { local: 'orgen', indo: 'organ tunggal / musik keras' },
+      { local: 'malak', indo: 'memalak / memeras' },
+      { local: 'palak', indo: 'pemalakan / terganggu' },
+      { local: 'bedagang', indo: 'berdagang / berjualan' },
+      { local: 'nyampah', indo: 'membuang sampah sembarangan' },
+      { local: 'ngelem', indo: 'menghirup lem (zat adiktif)' },
+      { local: 'mabok', indo: 'mabuk' },
+      { local: 'tuak', indo: 'minuman keras tradisional (tuak)' },
+      { local: 'miras', indo: 'minuman keras beralkohol' },
+      { local: 'saro', indo: 'susah / menyulitkan warga' },
+      { local: 'umah', indo: 'rumah' },
+      { local: 'jabo', indo: 'luar rumah / pinggir jalan' },
+      { local: 'lorong', indo: 'gang / jalan lingkungan' },
+      { local: 'simpang', indo: 'persimpangan jalan' },
+      { local: 'siring', indo: 'selokan / drainase' },
+      { local: 'banyu', indo: 'air' },
+      { local: 'dusun', indo: 'desa / permukiman' },
+      { local: 'talang', indo: 'wilayah pinggiran / kebun' },
+      { local: 'tebat', indo: 'kolam / rawa' },
+      { local: 'laduk', indo: 'golok / parang (senjata tajam)' },
+      { local: 'kuduk', indo: 'parang pendek (senjata tajam)' },
+      { local: 'ngerepotke', indo: 'merepotkan / mengganggu' },
+      { local: 'ngerusak', indo: 'merusak fasilitas / properti' },
+      { local: 'ngelunjak', indo: 'melampaui batas / membangkang' },
+      { local: 'ngeyel', indo: 'membangkang / tidak mau ditertibkan' },
+      { local: 'katek', indo: 'tidak ada' },
+      { local: 'dak', indo: 'tidak' },
+      { local: 'idak', indo: 'tidak' },
+      { local: 'pacak', indo: 'bisa / mampu' },
+      { local: 'nianan', indo: 'sungguh-sungguh / sangat' },
+      { local: 'nian', indo: 'sangat / sekali' },
+      { local: 'galak', indo: 'sering / suka / mau' },
+      { local: 'besak', indo: 'besar' },
+      { local: 'kecik', indo: 'kecil' },
+      { local: 'bahayo', indo: 'berbahaya' },
+      { local: 'seram', indo: 'menakutkan / mengancam' },
+      { local: 'ngebul', indo: 'berasap tebal' },
+      { local: 'payo', indo: 'ayo / mari (segera ditindak)' },
+      { local: 'laju', indo: 'segera / terus terjadi' },
+      { local: 'alangke', indo: 'alangkah / betapa' },
+      { local: 'cacam', indo: 'ungkapan keterkejutan (parah sekali)' },
+      { local: 'segalo', indo: 'semua / seluruhnya' },
+      { local: 'galo', indo: 'semua' },
+      { local: 'bekumpul', indo: 'berkumpul / bergerombol' },
+      { local: 'begadang', indo: 'berkumpul hingga larut malam' },
+      { local: 'ngancam', indo: 'mengancam keselamatan' },
+      { local: 'kocek', indo: 'uang / pungutan liar' },
+      { local: 'duit', indo: 'uang' },
+      { local: 'ule', indo: 'hulu / arah atas' },
+      { local: 'ilir', indo: 'hilir / arah bawah' },
+      { local: 'kulu', indo: 'ke hulu / arah atas' },
+      { local: 'cepetlah', indo: 'harap segera ditindak' }
+    ];
+
+    const COMPLAINT_CATEGORIES = [
+      {
+        name: 'Penertiban PKL & Fasilitas Umum',
+        bidangDefault: 'Bidang Ketertiban Umum',
+        keywords: [
+          'pkl', 'pedagang kaki lima', 'trotoar', 'bahu jalan', 'fasilitas umum', 'fasum',
+          'lapak', 'gerobak', 'tenda jualan', 'jualan di jalan', 'jualan di pinggir',
+          'bedagang', 'bedagang di pinggir', 'nutup jalan', 'ngalang jalan', 'sempit jalan',
+          'sempit nian', 'dak pacak lewat', 'taman kota', 'halte', 'jembatan penyeberangan',
+          'alun-alun', 'kaki lima', 'jualan sembarangan', 'meja jualan', 'etalase di jalan',
+          'blocking jalan', 'menghalangi jalan', 'berjualan di trotoar'
+        ]
+      },
+      {
+        name: 'Gangguan Ketentraman & Kebisingan (OT/Musik/Keresahan)',
+        bidangDefault: 'Bidang Ketertiban Umum',
+        keywords: [
+          'organ tunggal', 'orgen tunggal', 'orgen', 'ot ', 'musik keras', 'sound system',
+          'salon keras', 'bising', 'bising nian', 'berisik', 'ribut', 'ribut nian',
+          'gaduh', 'geger', 'meributi', 'ngerecoki', 'malam buto', 'begadang',
+          'bebalah', 'bebala', 'begoco', 'bekelai', 'bekelahi', 'belago', 'betinju',
+          'tawuran', 'keributan', 'ngamuk', 'balap liar', 'balapan', 'kebut-kebutan',
+          'knalpot brong', 'knalpot bising', 'nongkrong', 'keresahan', 'meresahkan',
+          'ngancam', 'sajam', 'parang', 'laduk', 'kuduk', 'pisau', 'preman', 'galak bekelahi',
+          'nak bekelahi', 'dak lemak', 'bawa sajam', 'bawak sajam', 'bawa parang', 'bawak parang'
+        ]
+      },
+      {
+        name: 'Penyakit Masyarakat (Pekat), Prostitusi & Asusila',
+        bidangDefault: 'Bidang Ketertiban Umum',
+        keywords: [
+          'pekat', 'prostitusi', 'mesum', 'asusila', 'esek-esek', 'psk', 'pelacuran',
+          'kos bebas', 'kosan bebas', 'indekos', 'kumpul kebo', 'penginapan', 'hotel mesum',
+          'waria', 'bencong', 'judi', 'togel', 'sabung ayam', 'miras', 'minuman keras',
+          'tuak', 'mabuk', 'mabok', 'mabok tuak', 'wong mabok', 'wong mabuk', 'minum tuak',
+          'ngelem', 'aibon', 'ngelem aibon', 'ngisep lem', 'narkoba', 'nyabu',
+          'pengemis', 'gelandangan', 'gepeng', 'anjal', 'anak jalanan', 'pengamen',
+          'anak punk', 'odgj', 'wong gilo', 'orang gilo', 'wong edan', 'orang gila'
+        ]
+      },
+      {
+        name: 'Pelanggaran Perda, Bangunan Liar & Reklame',
+        bidangDefault: 'Bidang Penegakan Perundang-Undangan Daerah',
+        keywords: [
+          'perda', 'peraturan daerah', 'bangunan liar', 'bedeng liar', 'gubuk liar',
+          'imb', 'pbg', 'tanpa izin', 'katek izin', 'dak katek izin', 'izin usaha',
+          'reklame', 'baliho', 'spanduk liar', 'spanduk', 'paku pohon', 'poster liar',
+          'sempadan', 'sungai', 'limbah', 'bau busuk', 'sampah', 'nyampah',
+          'buang sampah', 'bakar sampah', 'ngebul', 'asap tebal', 'ternak',
+          'sapi lepas', 'kambing lepas', 'kerbau lepas', 'hewan ternak', 'sapi berkeliaran',
+          'kambing berkeliaran', 'tambang liar', 'galian c', 'penebangan liar', 'siring mampet', 'got mampet'
+        ]
+      },
+      {
+        name: 'Ketertiban Pasar, Parkir Liar & Pungli',
+        bidangDefault: 'Bidang Ketertiban Umum',
+        keywords: [
+          'parkir liar', 'jukir liar', 'juru parkir', 'parkir sembarangan', 'pungli',
+          'malak', 'palak', 'galak malak', 'tukang palak', 'pemalakan', 'minta duit',
+          'kocek', 'pasar tumpah', 'pasar', 'macet', 'kemacetan', 'preman pasar',
+          'retribusi liar', 'memeras', 'maksa duit', 'parkir berlapis', 'parkir di trotoar'
+        ]
+      },
+      {
+        name: 'Pelindungan Masyarakat (Linmas) & Kebencanaan/Darurat',
+        bidangDefault: 'Bidang Pengembangan Sumber Daya Manusia',
+        keywords: [
+          'linmas', 'satlinmas', 'poskamling', 'pos ronda', 'siskamling', 'jago malam',
+          'banjir', 'banyu naek', 'banyu meluap', 'longsor', 'pohon tumbang', 'batang roboh',
+          'kayu tumbang', 'kebakaran', 'api besak', 'rumah hangus', 'umah rubuh',
+          'rumah roboh', 'angin kencang', 'puting beliung', 'bencana', 'darurat',
+          'evakuasi', 'ular', 'tawon', 'konflik warga', 'bentrok warga', 'pengamanan acara',
+          'keramaian', 'bahayo', 'bahaya', 'hajatan', 'pengamanan'
+        ]
+      }
+    ];
+
+    // ========================================================================
+    // 2. STATE GLOBAL & PERSISTENSI SESI (ANTI-LOGOUT SAAT REFRESH)
+    // ========================================================================
+    const state = {
+      view: 'PORTAL',
+      masyarakatTab: 'BOT',
+      authTab: 'LOGIN',
+      adminTab: 'ADUAN',
+
+      complaints: [],
+      accounts: [],
+      contacts: [],
+portalConfig: {
+        showWalikota: true,
+        walikotaName: 'Wali Kota Lubuk Linggau',
+        walikotaTitle: 'Wali Kota Lubuk Linggau',
+        walikotaPhoto: 'foto-walikota.jpg',
+        showWakil: true,
+        wakilName: 'Wakil Wali Kota Lubuk Linggau',
+        wakilTitle: 'Wakil Wali Kota Lubuk Linggau',
+        wakilPhoto: 'foto-wakil.jpg',
+        walikotaQuote: 'Mari bersama-sama wujudkan Kota Lubuk Linggau yang tertib, aman, nyaman, dan berdaya saing menuju Linggau Juara. Partisipasi aktif warga melalui SI-JUARA POL PP adalah wujud sinergi membangun kota.',
+        showKasat: true,
+        kasatName: 'Kepala Satpol PP Kota Lubuk Linggau',
+        kasatTitle: 'Kepala Satuan Polisi Pamong Praja Kota Lubuk Linggau',
+        kasatQuote: 'Satuan Polisi Pamong Praja Kota Lubuk Linggau siap merespons cepat setiap aduan gangguan Ketentraman Masyarakat, Ketertiban Umum, dan Pelindungan Masyarakat secara humanis, tegas, dan terukur.',
+        kasatPhoto: 'foto-kasat.jpg'
+      },
+      lastSync: null,
+      lastDataSignature: '',
+      isSyncing: false,
+      isGasEnvironment: (typeof google !== 'undefined' && google.script && google.script.run) || Boolean(GAS_API_URL),
+
+      pendingAuthUser: null,
+      currentUser: null,
+
+      statusFilter: 'Semua',
+      searchQuery: '',
+
+      statusSearchId: '',
+      statusSearchResult: null,
+      statusSearched: false,
+
+      bot: {
+        step: 1,
+        isTyping: false,
+        messages: [],
+        inputDraftText: '',
+        inputDraftName: '',
+        inputDraftPhone: '',
+        draft: {
+          transcript: '',
+          originalText: '',
+          translationSummary: '',
+          detectedTerms: [],
+          category: '',
+          location: '',
+          lat: null,
+          lng: null,
+          geoTag: '',
+          beforeImg: '',
+          beforeImgInfo: '',
+          pelaporName: '',
+          phone: ''
+        },
+        createdTicket: null
+      },
+
+      activeModal: null,
+      activeTicketId: null,
+      lightboxUrl: '',
+      waNotifyData: null,
+      confirmModal: null,
+
+      petugasFormMode: 'TINDAKLANJUTI',
+      petugasFormRows: [],
+      petugasFormNote: '',
+
+      exportStartDate: '',
+      exportEndDate: ''
+    };
+
+    function saveAppSession() {
+      const payload = {
+        view: state.view,
+        masyarakatTab: state.masyarakatTab,
+        adminTab: state.adminTab,
+        statusFilter: state.statusFilter,
+        statusSearchId: state.statusSearchId,
+        currentUser: state.currentUser,
+        bot: {
+          step: state.bot.step,
+          messages: state.bot.messages,
+          inputDraftText: state.bot.inputDraftText,
+          inputDraftName: state.bot.inputDraftName,
+          inputDraftPhone: state.bot.inputDraftPhone,
+          draft: Object.assign({}, state.bot.draft, {
+            beforeImg: state.bot.draft.beforeImg && state.bot.draft.beforeImg.length < 350000 ? state.bot.draft.beforeImg : ''
+          }),
+          createdTicket: state.bot.createdTicket
+        }
+      };
+
+      const serialized = JSON.stringify(payload);
+      try {
+        localStorage.setItem(STORAGE_KEY, serialized);
+      } catch (e1) {
+        try {
+          payload.bot.draft.beforeImg = '';
+          sessionStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+        } catch (e2) {}
+      }
+    }
+
+    function loadAppSession() {
+      let raw = null;
+      try { raw = localStorage.getItem(STORAGE_KEY); } catch (e1) {}
+      if (!raw) {
+        try { raw = sessionStorage.getItem(STORAGE_KEY); } catch (e2) {}
+      }
+      if (!raw) return;
+
+      try {
+        const saved = JSON.parse(raw);
+        if (saved.view) state.view = saved.view;
+        if (saved.masyarakatTab) state.masyarakatTab = saved.masyarakatTab;
+        if (saved.adminTab) state.adminTab = saved.adminTab;
+        if (saved.statusFilter) state.statusFilter = saved.statusFilter;
+        if (saved.statusSearchId) state.statusSearchId = saved.statusSearchId;
+        if (saved.currentUser && saved.currentUser.email) {
+          state.currentUser = saved.currentUser;
+        } else if (state.view === 'DASHBOARD_ADMIN') {
+          state.view = 'AUTH_ADMIN';
+        }
+        if (saved.bot && Array.isArray(saved.bot.messages) && saved.bot.messages.length > 0) {
+          state.bot.step = saved.bot.step || 1;
+          state.bot.messages = saved.bot.messages;
+          state.bot.inputDraftText = saved.bot.inputDraftText || '';
+          state.bot.inputDraftName = saved.bot.inputDraftName || '';
+          state.bot.inputDraftPhone = saved.bot.inputDraftPhone || '';
+          state.bot.draft = Object.assign({}, state.bot.draft, saved.bot.draft || {});
+          state.bot.createdTicket = saved.bot.createdTicket || null;
+        }
+      } catch (e) {}
+    }
+
+    // ========================================================================
+    // 3. HELPER SERVER, UI & KOMPRESI FOTO OTOMATIS (800px, JPEG 0.7)
+    // ========================================================================
+    async function callServer(fnName, ...args) {
+      // Mode 1: Jika dibuka langsung di iframe Google Apps Script
+      if (typeof google !== 'undefined' && google.script && google.script.run) {
+        return new Promise((resolve, reject) => {
+          try {
+            google.script.run
+              .withSuccessHandler((res) => resolve(res))
+              .withFailureHandler((err) => reject(new Error(err && err.message ? err.message : String(err))))
+              [fnName](...args);
+          } catch (err) {
+            reject(err);
+          }
+        });
+      }
+
+      // Mode 2: Jika dibuka melalui GitHub Pages / Netlify (Bebas Banner Google)
+      if (!GAS_API_URL) {
+        throw new Error('URL Backend GAS_API_URL belum dikonfigurasi.');
+      }
+
+      const resp = await fetch(GAS_API_URL, {
+        method: 'POST',
+        redirect: 'follow',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: fnName, args: args })
+      });
+
+      if (!resp.ok) {
+        throw new Error('Gagal terhubung ke server SI-JUARA (HTTP ' + resp.status + ').');
+      }
+      return await resp.json();
+    }
+
+    function showLoader(title, sub) {
+      document.getElementById('loaderTitle').textContent = title || 'Memproses Permintaan...';
+      document.getElementById('loaderSub').textContent = sub || 'Mohon tunggu sebentar';
+      document.getElementById('globalLoader').classList.remove('hidden');
+    }
+
+    function hideLoader() {
+      document.getElementById('globalLoader').classList.add('hidden');
+    }
+
+    function showToast(message, type) {
+      const container = document.getElementById('toastContainer');
+      const t = type || 'info';
+      const colors = {
+        success: 'bg-emerald-600 text-white border-emerald-500',
+        error: 'bg-accent text-white border-rose-500',
+        warning: 'bg-amber-500 text-white border-amber-400',
+        info: 'bg-primary text-white border-slate-700'
+      };
+      const icons = { success: 'check_circle', error: 'error', warning: 'warning', info: 'info' };
+      const el = document.createElement('div');
+      el.className = 'pointer-events-auto flex items-start gap-2.5 px-4 py-3 rounded-xl shadow-xl border text-sm font-medium animate-fade-up ' + (colors[t] || colors.info);
+      el.innerHTML = '<span class="material-icons-round text-lg shrink-0 mt-0.5">' + (icons[t] || 'info') + '</span><span class="flex-1 leading-snug">' + escapeHtml(message) + '</span>';
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transition = 'opacity 0.3s';
+        setTimeout(() => el.remove(), 300);
+      }, 4200);
+    }
+
+    function escapeHtml(str) {
+      if (str === null || str === undefined) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function formatIndonesianDateTime(dateObj) {
+      const days = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+      const months = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+      const d = dateObj || new Date();
+      const dayName = days[d.getDay()];
+      const day = String(d.getDate()).padStart(2, '0');
+      const month = months[d.getMonth()];
+      const year = d.getFullYear();
+      const hh = String(d.getHours()).padStart(2, '0');
+      const mm = String(d.getMinutes()).padStart(2, '0');
+      const ss = String(d.getSeconds()).padStart(2, '0');
+      return {
+        dateLabel: dayName + ', ' + day + ' ' + month + ' ' + year,
+        timeLabel: hh + ':' + mm + ':' + ss + ' WIB',
+        shortTime: hh + ':' + mm
+      };
+    }
+
+    function getStatusBadgeClass(status) {
+      switch (status) {
+        case 'Laporan Masuk': return 'bg-rose-100 text-rose-700 border-rose-200';
+        case 'Diproses': return 'bg-sky-100 text-sky-700 border-sky-200';
+        case 'Ditindaklanjuti': return 'bg-amber-100 text-amber-800 border-amber-200';
+        case 'Menunggu Verifikasi': return 'bg-purple-100 text-purple-700 border-purple-200';
+        case 'Selesai': return 'bg-emerald-100 text-emerald-700 border-emerald-200';
+        default: return 'bg-slate-100 text-slate-700 border-slate-200';
+      }
+    }
+
+    function openConfirmModal(title, message, confirmLabel, confirmColorClass, onConfirmFn) {
+      state.confirmModal = {
+        title: title,
+        message: message,
+        confirmLabel: confirmLabel || 'Lanjutkan',
+        confirmColorClass: confirmColorClass || 'bg-accent hover:bg-rose-600 text-white',
+        onConfirm: onConfirmFn
+      };
+      state.activeModal = 'CONFIRM';
+      renderModal();
+    }
+
+    function executeConfirmModal() {
+      const fn = state.confirmModal && state.confirmModal.onConfirm;
+      state.confirmModal = null;
+      state.activeModal = null;
+      renderModal();
+      if (typeof fn === 'function') fn();
+    }
+
+    function compressImage(file) {
+      return new Promise((resolve, reject) => {
+        if (!file || !file.type || !file.type.startsWith('image/')) {
+          reject(new Error('File yang dipilih bukan gambar yang valid.'));
+          return;
+        }
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('Gagal membaca file gambar.'));
+        reader.onload = (event) => {
+          const img = new Image();
+          img.onerror = () => reject(new Error('Gagal memuat gambar untuk kompresi.'));
+          img.onload = () => {
+            const MAX_WIDTH = 800;
+            let width = img.width;
+            let height = img.height;
+            if (width > MAX_WIDTH) {
+              height = Math.round((height * MAX_WIDTH) / width);
+              width = MAX_WIDTH;
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, width, height);
+            ctx.drawImage(img, 0, 0, width, height);
+            resolve(canvas.toDataURL('image/jpeg', 0.7));
+          };
+          img.src = event.target.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    function readFileAsBase64(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error('Gagal membaca file dokumen.'));
+        reader.readAsDataURL(file);
+      });
+    }
+    // === AKHIR BAGIAN 1 DARI 3 ===
+    // ========================================================================
+    // 4. MESIN AI JUARA-BOT: PENERJEMAH BAHASA LOKAL SUMSEL & KLASIFIKASI
+    // ========================================================================
+    function translateSumselText(text) {
+      const lower = ' ' + String(text || '').toLowerCase() + ' ';
+      const detected = [];
+      let translatedPreview = String(text || '');
+
+      const sortedGlossary = [...SUMSEL_GLOSSARY].sort((a, b) => b.local.length - a.local.length);
+
+      for (const item of sortedGlossary) {
+        const escaped = item.local.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const regex = new RegExp('(^|[\\s,.;:!?()\'"-])' + escaped + '(?=$|[\\s,.;:!?()\'"-])', 'gi');
+        if (regex.test(lower)) {
+          if (!detected.some((d) => d.local === item.local)) {
+            detected.push(item);
+          }
+          translatedPreview = translatedPreview.replace(regex, (match, prefix) => prefix + item.indo);
+        }
+      }
+
+      return {
+        detectedTerms: detected,
+        translatedText: detected.length > 0 ? translatedPreview : String(text || '')
+      };
+    }
+
+    function classifyComplaint(text) {
+      const rawLower = String(text || '').toLowerCase();
+      const translation = translateSumselText(text);
+      const combinedLower = rawLower + ' ' + translation.translatedText.toLowerCase();
+
+      let bestCategory = 'Laporan Gangguan Trantibum Lainnya';
+      let bestScore = 0;
+      let matchedKeywords = [];
+
+      for (const cat of COMPLAINT_CATEGORIES) {
+        let score = 0;
+        const hits = [];
+        for (const kw of cat.keywords) {
+          if (combinedLower.includes(kw.toLowerCase())) {
+            score += kw.trim().includes(' ') ? 3 : 1.5;
+            hits.push(kw);
+          }
+        }
+        if (score > bestScore) {
+          bestScore = score;
+          bestCategory = cat.name;
+          matchedKeywords = hits;
+        }
+      }
+
+      return {
+        category: bestCategory,
+        score: bestScore,
+        matchedKeywords: matchedKeywords.slice(0, 6),
+        detectedLocalTerms: translation.detectedTerms,
+        translatedText: translation.translatedText
+      };
+    }
+
+    function normalizePhone(rawPhone) {
+      let p = String(rawPhone || '').replace(/[^\d+]/g, '');
+      if (p.startsWith('+62')) p = '0' + p.slice(3);
+      else if (p.startsWith('62')) p = '0' + p.slice(2);
+      return p;
+    }
+
+    function buildWhatsAppVerificationUrl(ticket) {
+      let phoneStr = String(ticket.phone || '').replace(/\D/g, '');
+      if (phoneStr.startsWith('0')) {
+        phoneStr = '62' + phoneStr.substring(1);
+      } else if (phoneStr.startsWith('8')) {
+        phoneStr = '62' + phoneStr;
+      }
+
+      const pelaporName = ticket.pelaporName || 'Pelapor';
+      const msg =
+        'Kpd Yth. Bapak/Ibu ' + pelaporName + ',\n\n' +
+        'Kami dari Satuan Polisi Pamong Praja Kota Lubuk Linggau melalui layanan SI-JUARA POL PP menginformasikan bahwa laporan pengaduan Anda dengan rincian:\n\n' +
+        '• ID Tiket: ' + ticket.id + '\n' +
+        '• Kategori: ' + ticket.category + '\n' +
+        '• Lokasi: ' + (ticket.location || '-') + '\n' +
+        '• Status Akhir: SELESAI (Terverifikasi)\n\n' +
+        'Telah selesai ditindaklanjuti oleh petugas lapangan dan diverifikasi tuntas. Terima kasih atas kepedulian dan peran aktif Anda dalam menjaga Ketentraman Masyarakat, Ketertiban Umum, dan Pelindungan Masyarakat di Wilayah Kota Lubuk Linggau.\n\n' +
+        'Hormat kami,\nTim SI-JUARA POL PP';
+
+      return {
+        phoneStr: phoneStr,
+        msg: msg,
+        url: phoneStr ? 'https://wa.me/' + phoneStr + '?text=' + encodeURIComponent(msg) : ''
+      };
+    }
+
+    // ========================================================================
+    // 5. GENERATOR BERITA ACARA (BAP) PDF OTOMATIS
+    // Penandatangan = Petugas Urutan Ke-1 (Indeks 0) yang diinput Admin Bidang
+    // ========================================================================
+    function generateBeritaAcaraPDF(ticketId) {
+      const t = state.complaints.find((c) => c.id === ticketId);
+      if (!t) {
+        showToast('Data tiket tidak ditemukan.', 'error');
+        return;
+      }
+      if (!window.jspdf || !window.jspdf.jsPDF) {
+        showToast('Library PDF sedang dimuat. Silakan coba beberapa detik lagi.', 'warning');
+        return;
+      }
+
+      try {
+        const jsPDF = window.jspdf.jsPDF;
+        const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+        const pageW = 210;
+        const margin = 18;
+        const contentW = pageW - margin * 2;
+        let y = 18;
+
+        const checkPage = (needed) => {
+          if (y + needed > 275) {
+            doc.addPage();
+            y = 18;
+          }
+        };
+
+        // Kop Surat Resmi
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(13);
+        doc.text('SATUAN POLISI PAMONG PRAJA', pageW / 2, y, { align: 'center' });
+        y += 5.5;
+        doc.setFontSize(9.5);
+        doc.text('SISTEM INFORMASI JEJARING UNGGAHAN ADUAN & RESPONS APARATUR (SI-JUARA POL PP)', pageW / 2, y, { align: 'center' });
+        y += 4;
+        doc.setLineWidth(0.8);
+        doc.line(margin, y, pageW - margin, y);
+        y += 1.2;
+        doc.setLineWidth(0.3);
+        doc.line(margin, y, pageW - margin, y);
+        y += 9;
+
+        // Judul
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(12);
+        doc.text('BERITA ACARA TINDAK LANJUT PENGADUAN MASYARAKAT', pageW / 2, y, { align: 'center' });
+        y += 5.5;
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(9.5);
+        doc.text('Nomor: BAP / ' + t.id, pageW / 2, y, { align: 'center' });
+        y += 9;
+
+        const nowLabel = formatIndonesianDateTime(new Date()).dateLabel;
+        const intro = 'Pada hari ini, ' + nowLabel + ', telah disusun Berita Acara Tindak Lanjut Pengaduan Masyarakat yang masuk melalui layanan SI-JUARA POL PP dengan rincian data sebagai berikut:';
+        const introLines = doc.splitTextToSize(intro, contentW);
+        doc.text(introLines, margin, y);
+        y += introLines.length * 4.8 + 4;
+
+        // I. Data Pengaduan
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(10);
+        doc.text('I. DATA PENGADUAN', margin, y);
+        y += 5.5;
+
+        const metaRows = [
+          ['ID Tiket Laporan', t.id],
+          ['Waktu Laporan Masuk', t.timestamp || '-'],
+          ['Kategori Gangguan', t.category || '-'],
+          ['Status Penanganan', t.status || '-'],
+          ['Nama / Kontak Pelapor', (t.pelaporName || 'Pelapor') + ' (' + (t.phone || '-') + ')'],
+          ['Lokasi Kejadian', t.location || '-'],
+          ['Koordinat GPS', t.geoTag || (t.lat && t.lng ? t.lat + ', ' + t.lng : '-')],
+          ['Bidang Disposisi', Array.isArray(t.disposisi) && t.disposisi.length > 0 ? t.disposisi.join(', ') : '-']
+        ];
+
+        doc.setFontSize(9.2);
+        for (const r of metaRows) {
+          checkPage(8);
+          doc.setFont('helvetica', 'bold');
+          doc.text(r[0], margin + 2, y);
+          doc.text(':', margin + 48, y);
+          doc.setFont('helvetica', 'normal');
+          const valLines = doc.splitTextToSize(String(r[1]), contentW - 52);
+          doc.text(valLines, margin + 51, y);
+          y += Math.max(5.2, valLines.length * 4.5 + 1);
+        }
+        y += 3;
+
+        // II. Uraian Laporan
+        checkPage(20);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(10);
+        doc.text('II. URAIAN LAPORAN MASYARAKAT', margin, y);
+        y += 5.5;
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(9.2);
+        const transLines = doc.splitTextToSize(t.transcript || '-', contentW - 4);
+        for (const line of transLines) {
+          checkPage(6);
+          doc.text(line, margin + 2, y);
+          y += 4.6;
+        }
+        y += 4;
+
+        // III. Daftar Petugas Lapangan
+        checkPage(24);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(10);
+        doc.text('III. PETUGAS LAPANGAN YANG DITUGASKAN', margin, y);
+        y += 6;
+
+        const petugasList = Array.isArray(t.petugas) ? t.petugas : [];
+        if (petugasList.length === 0) {
+          doc.setFont('helvetica', 'italic');
+          doc.setFontSize(9.2);
+          doc.text('(Belum ada nama petugas yang diinput oleh Admin Bidang)', margin + 2, y);
+          y += 7;
+        } else {
+          doc.setFillColor(240, 249, 255);
+          doc.rect(margin, y - 4, contentW, 7, 'F');
+          doc.setDrawColor(203, 213, 225);
+          doc.rect(margin, y - 4, contentW, 7);
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(8.8);
+          doc.text('No', margin + 2, y + 0.5);
+          doc.text('Nama Petugas', margin + 12, y + 0.5);
+          doc.text('NIP / NRP', margin + 78, y + 0.5);
+          doc.text('Jabatan / Keterangan', margin + 118, y + 0.5);
+          y += 6;
+
+          doc.setFont('helvetica', 'normal');
+          petugasList.forEach((p, idx) => {
+            checkPage(9);
+            const ket = (p.jabatan || (idx === 0 ? 'Ketua Tim' : 'Anggota Tim')) + (idx === 0 ? ' (Penandatangan BAP)' : '');
+            const nameLines = doc.splitTextToSize(p.name || '-', 62);
+            const ketLines = doc.splitTextToSize(ket, contentW - 120);
+            const rowH = Math.max(nameLines.length, ketLines.length) * 4.5 + 2.5;
+            doc.rect(margin, y - 3, contentW, rowH);
+            doc.text(String(idx + 1), margin + 3, y + 0.5);
+            doc.text(nameLines, margin + 12, y + 0.5);
+            doc.text(p.nip || '-', margin + 78, y + 0.5);
+            doc.text(ketLines, margin + 118, y + 0.5);
+            y += rowH;
+          });
+          y += 4;
+        }
+
+        // IV. Riwayat Tindak Lanjut
+        checkPage(22);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(10);
+        doc.text('IV. RIWAYAT TINDAK LANJUT & PENYELESAIAN', margin, y);
+        y += 5.5;
+        doc.setFontSize(8.8);
+        const hist = Array.isArray(t.history) ? t.history : [];
+        for (const h of hist) {
+          checkPage(12);
+          doc.setFont('helvetica', 'bold');
+          doc.text('• [' + (h.time || '-') + '] ' + (h.status || '-') + ' — ' + (h.actor || '-'), margin + 2, y);
+          y += 4.2;
+          doc.setFont('helvetica', 'normal');
+          const nLines = doc.splitTextToSize(h.note || '-', contentW - 8);
+          doc.text(nLines, margin + 6, y);
+          y += nLines.length * 4.2 + 2;
+        }
+
+        y += 4;
+        checkPage(48);
+        const closing = 'Demikian Berita Acara ini dibuat dengan sebenar-benarnya sebagai bentuk pertanggungjawaban pelaksanaan tugas penegakan Ketentraman Masyarakat, Ketertiban Umum, dan Pelindungan Masyarakat.';
+        const closingLines = doc.splitTextToSize(closing, contentW);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(9.2);
+        doc.text(closingLines, margin, y);
+        y += closingLines.length * 4.8 + 10;
+
+        // Blok Tanda Tangan: Petugas Pertama (Indeks 0)
+        const signer = petugasList.length > 0 ? petugasList[0] : null;
+        const signerName = signer ? signer.name : (state.currentUser ? state.currentUser.name : 'Petugas Lapangan');
+        const signerNip = signer && signer.nip ? 'NIP/NRP. ' + signer.nip : '';
+        const signerJabatan = signer && signer.jabatan ? signer.jabatan : 'Petugas Penanggung Jawab Lapangan';
+        const signerBidang = signer && signer.bidang ? signer.bidang : (Array.isArray(t.disposisi) && t.disposisi[0] ? t.disposisi[0] : 'Satuan Polisi Pamong Praja');
+
+        const sigX = pageW - margin - 68;
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(9.2);
+        doc.text(nowLabel, sigX, y);
+        y += 4.8;
+        doc.setFont('helvetica', 'bold');
+        doc.text('Yang Membuat Berita Acara,', sigX, y);
+        y += 4.5;
+        doc.setFont('helvetica', 'normal');
+        const bidLines = doc.splitTextToSize(signerJabatan + ' (' + signerBidang + ')', 68);
+        doc.text(bidLines, sigX, y);
+        y += bidLines.length * 4.3 + 18;
+
+        doc.setFont('helvetica', 'bold');
+        doc.text(signerName, sigX, y);
+        doc.setLineWidth(0.3);
+        doc.line(sigX, y + 1, sigX + 60, y + 1);
+        if (signerNip) {
+          y += 5;
+          doc.setFont('helvetica', 'normal');
+          doc.text(signerNip, sigX, y);
+        }
+
+        doc.save('Berita_Acara_' + t.id + '.pdf');
+        showToast('Berita Acara PDF diunduh (Penandatangan: ' + signerName + ').', 'success');
+      } catch (err) {
+        showToast('Gagal membuat PDF Berita Acara: ' + err.message, 'error');
+      }
+    }
+
+    // ========================================================================
+    // 6. SINKRONISASI AMAN (ANTI-REFRESH SAAT MENGETIK) & LIVE CLOCK
+    // ========================================================================
+    function isUserActivelyTypingOrBusy() {
+      if (state.activeModal !== null) return true;
+      if (state.view === 'MASYARAKAT' && state.masyarakatTab === 'BOT') return true;
+      if (state.view === 'AUTH_ADMIN') return true;
+      const activeEl = document.activeElement;
+      if (activeEl && ['INPUT', 'TEXTAREA', 'SELECT'].includes(activeEl.tagName)) {
+        return true;
+      }
+      return false;
+    }
+
+    async function syncAllData(silent) {
+      if (state.isSyncing) return;
+      state.isSyncing = true;
+      if (!silent) showLoader('Menyinkronkan Data...', 'Mengambil data terbaru dari Google Spreadsheet');
+
+      try {
+        if (!state.isGasEnvironment) {
+          if (state.contacts.length === 0) {
+            state.contacts = [
+              { id: 'KDR-01', name: 'Pemadam Kebakaran', number: '113' },
+              { id: 'KDR-02', name: 'Ambulans / Medis', number: '119' },
+              { id: 'KDR-03', name: 'Polisi', number: '110' }
+            ];
+          }
+          state.lastSync = formatIndonesianDateTime(new Date()).timeLabel;
+          if (!silent) render();
+          return;
+        }
+
+        const res = await callServer('getInitialState');
+        if (!res || !res.success) {
+          throw new Error(res ? res.message : 'Respons server kosong.');
+        }
+
+        const newSignature = JSON.stringify({
+          c: (res.complaints || []).map((x) => x.id + '|' + x.status + '|' + (x.history || []).length + '|' + (x.petugas || []).length),
+          a: (res.accounts || []).map((x) => x.email + '|' + x.status),
+          k: (res.contacts || []).map((x) => x.id + '|' + x.number)
+        });
+
+        const dataChanged = newSignature !== state.lastDataSignature;
+        state.lastDataSignature = newSignature;
+        state.complaints = res.complaints || [];
+        state.accounts = res.accounts || [];
+        state.contacts = res.contacts || [];
+if (res.portalConfig) {
+          state.portalConfig = Object.assign({}, state.portalConfig, res.portalConfig);
+        }
+        state.lastSync = formatIndonesianDateTime(new Date()).timeLabel;
+
+        if (state.currentUser && state.accounts.length > 0) {
+          const validAcc = state.accounts.find((a) => a.email === state.currentUser.email && a.status === 'Aktif');
+          if (validAcc) {
+            state.currentUser = validAcc;
+            saveAppSession();
+          }
+        }
+
+        if (state.statusSearchId) {
+          const found = state.complaints.find(
+            (c) => c.id.toLowerCase() === state.statusSearchId.trim().toLowerCase()
+          );
+          if (found) {
+            state.statusSearchResult = found;
+            state.statusSearched = true;
+          }
+        }
+
+        if (!silent) {
+          showToast('Data berhasil disinkronkan dengan server.', 'success');
+          render();
+        } else if (dataChanged && !isUserActivelyTypingOrBusy()) {
+          render();
+        } else {
+          const syncBadge = document.getElementById('lastSyncLabel');
+          if (syncBadge) syncBadge.textContent = '(' + state.lastSync + ')';
+        }
+      } catch (err) {
+        if (!silent) showToast(err.message, 'error');
+      } finally {
+        state.isSyncing = false;
+        if (!silent) hideLoader();
+      }
+    }
+
+    setInterval(() => {
+      if (
+        document.visibilityState === 'visible' &&
+        state.isGasEnvironment &&
+        !state.isSyncing &&
+        !isUserActivelyTypingOrBusy()
+      ) {
+        syncAllData(true);
+      }
+    }, 60000);
+
+    setInterval(() => {
+      const clockDateEl = document.getElementById('liveClockDate');
+      const clockTimeEl = document.getElementById('liveClockTime');
+      if (clockDateEl && clockTimeEl) {
+        const now = formatIndonesianDateTime(new Date());
+        clockDateEl.textContent = now.dateLabel;
+        clockTimeEl.textContent = now.timeLabel;
+      }
+    }, 1000);
+
+    // ========================================================================
+    // 7. HANDLER BOX CHAT INTERAKTIF JUARA-BOT & CEK STATUS
+    // ========================================================================
+    function nowShortTime() {
+      return formatIndonesianDateTime(new Date()).shortTime;
+    }
+
+    function resetJuaraBot() {
+      state.bot = {
+        step: 1,
+        isTyping: false,
+        inputDraftText: '',
+        inputDraftName: '',
+        inputDraftPhone: '',
+        messages: [
+          {
+            sender: 'bot',
+            time: nowShortTime(),
+            text: 'Halo! Saya <b>JUARA-Bot (AI)</b> Satpol PP.<br/>Silakan ketikkan <b>laporan gangguan ketentraman, ketertiban umum, atau pelindungan masyarakat</b> yang ingin Anda laporkan.<div class="mt-2 text-[11px] text-sky-800 bg-sky-50 border border-sky-200 px-2.5 py-1.5 rounded-lg">💡 Mendukung Bahasa Indonesia & Bahasa Daerah Sumatera Selatan (Palembang, Lubuk Linggau, Musi, Besemah, Ogan, Komering).</div>'
+          }
+        ],
+        draft: {
+          transcript: '',
+          originalText: '',
+          translationSummary: '',
+          detectedTerms: [],
+          category: '',
+          location: '',
+          lat: null,
+          lng: null,
+          geoTag: '',
+          beforeImg: '',
+          beforeImgInfo: '',
+          pelaporName: '',
+          phone: ''
+        },
+        createdTicket: null
+      };
+      saveAppSession();
+    }
+
+    function pushBotReplyWithTyping(htmlMessage, nextStep) {
+      state.bot.isTyping = true;
+      render();
+      scrollChatBottom();
+      setTimeout(() => {
+        state.bot.isTyping = false;
+        state.bot.messages.push({ sender: 'bot', time: nowShortTime(), text: htmlMessage });
+        if (nextStep) state.bot.step = nextStep;
+        saveAppSession();
+        render();
+        scrollChatBottom();
+      }, 450);
+    }
+
+    function handleBotStep1Submit(e) {
+      e.preventDefault();
+      const input = document.getElementById('botTextInput');
+      const text = (input ? input.value : state.bot.inputDraftText).trim();
+      if (!text || text.length < 5) {
+        showToast('Mohon tuliskan isi laporan minimal 5 karakter.', 'warning');
+        return;
+      }
+
+      const analysis = classifyComplaint(text);
+      state.bot.draft.originalText = text;
+      state.bot.draft.category = analysis.category;
+      state.bot.draft.detectedTerms = analysis.detectedLocalTerms;
+      state.bot.inputDraftText = '';
+
+      let localHtml = '';
+      if (analysis.detectedLocalTerms.length > 0) {
+        const termsList = analysis.detectedLocalTerms
+          .slice(0, 8)
+          .map((t) => '<span class="inline-block bg-amber-50 text-amber-800 border border-amber-200 rounded px-1.5 py-0.5 text-[11px] mr-1 mb-1"><b>' + escapeHtml(t.local) + '</b> → ' + escapeHtml(t.indo) + '</span>')
+          .join('');
+        localHtml =
+          '<div class="mt-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-slate-700">' +
+          '<div class="font-bold text-amber-900 mb-1 flex items-center gap-1"><span class="material-icons-round text-sm">translate</span> Terjemahan Bahasa Daerah Sumsel:</div>' +
+          '<div class="mb-1">' + termsList + '</div>' +
+          '<div class="italic text-slate-600">"' + escapeHtml(analysis.translatedText) + '"</div>' +
+          '</div>';
+        state.bot.draft.translationSummary = analysis.translatedText;
+        state.bot.draft.transcript = text + '\n\n[Terjemahan AI Bahasa Daerah Sumsel]: ' + analysis.translatedText;
+      } else {
+        state.bot.draft.transcript = text;
+      }
+
+      state.bot.messages.push({ sender: 'user', time: nowShortTime(), text: escapeHtml(text) });
+      saveAppSession();
+
+      const botReply =
+        'Baik, laporan Anda sudah saya catat dan klasifikasikan secara otomatis:' +
+        '<div class="mt-2 p-2.5 rounded-xl bg-surface border border-sky-200 text-xs">' +
+        '<div class="text-slate-500">Kategori Terdeteksi:</div>' +
+        '<div class="font-bold text-primary text-sm mt-0.5">' + escapeHtml(analysis.category) + '</div>' +
+        '</div>' +
+        localHtml +
+        '<div class="mt-2.5">Selanjutnya, <b>di mana lokasi aktual kejadian tersebut?</b><br/><span class="text-xs text-slate-500">Tekan tombol <b>Ambil Lokasi GPS Aktual</b> di bawah atau ketik alamat/patokan lengkapnya langsung di kotak chat.</span></div>';
+
+      pushBotReplyWithTyping(botReply, 2);
+    }
+
+    function handleGetGPSLocation() {
+      if (!navigator.geolocation) {
+        showToast('Browser tidak mendukung GPS. Silakan ketik alamat lokasi langsung.', 'warning');
+        return;
+      }
+      showLoader('Mengambil Lokasi GPS Aktual...', 'Mendeteksi titik koordinat & alamat OpenStreetMap');
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          const lat = Number(pos.coords.latitude.toFixed(6));
+          const lng = Number(pos.coords.longitude.toFixed(6));
+          state.bot.draft.lat = lat;
+          state.bot.draft.lng = lng;
+          state.bot.draft.geoTag = lat + ', ' + lng;
+
+          let resolvedAddress = 'Koordinat (' + lat + ', ' + lng + ')';
+          try {
+            const resp = await fetch(
+              'https://nominatim.openstreetmap.org/reverse?format=json&lat=' + lat + '&lon=' + lng + '&zoom=18&addressdetails=1',
+              { headers: { 'Accept-Language': 'id' } }
+            );
+            if (resp.ok) {
+              const json = await resp.json();
+              if (json && json.display_name) resolvedAddress = json.display_name;
+            }
+          } catch (e) {}
+
+          state.bot.draft.location = resolvedAddress;
+          saveAppSession();
+          hideLoader();
+          showToast('Lokasi GPS aktual terdeteksi! Anda bisa melengkapi patokan lalu kirim.', 'success');
+          render();
+          scrollChatBottom();
+        },
+        (err) => {
+          hideLoader();
+          showToast('Gagal mengakses GPS (' + err.message + '). Silakan ketik alamat manual.', 'warning');
+        },
+        { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
+      );
+    }
+
+    function handleBotStep2Submit(e) {
+      e.preventDefault();
+      const locInput = document.getElementById('botLocationInput');
+      const locText = (locInput ? locInput.value : state.bot.draft.location).trim();
+      if (!locText) {
+        showToast('Mohon ambil lokasi GPS atau ketik alamat aktual kejadian.', 'warning');
+        return;
+      }
+
+      state.bot.draft.location = locText;
+      const gpsNote = state.bot.draft.geoTag
+        ? '<br/><span class="text-[11px] opacity-80">GPS: ' + escapeHtml(state.bot.draft.geoTag) + '</span>'
+        : '';
+
+      state.bot.messages.push({ sender: 'user', time: nowShortTime(), text: '📍 ' + escapeHtml(locText) + gpsNote });
+      saveAppSession();
+
+      const botReply =
+        'Terima kasih, lokasi kejadian sudah saya simpan.<br/><br/>' +
+        'Sekarang mohon <b>sertakan foto bukti kejadian</b> agar petugas dapat melihat kondisi lapangan. Anda bisa langsung <b>Jepret Kamera</b>, <b>Unggah Galeri</b>, atau <b>Lewati Foto</b> di panel bawah.' +
+        '<div class="mt-1.5 text-[11px] text-slate-500">ℹ️ Foto otomatis dikompresi (maks 800px, JPEG 70%).</div>';
+
+      pushBotReplyWithTyping(botReply, 3);
+    }
+
+    async function handleBotPhotoSelect(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      try {
+        showLoader('Mengompresi Foto Otomatis...', 'Menyesuaikan lebar maks 800px (JPEG 70%)');
+        const originalKB = Math.round(file.size / 1024);
+        const compressedDataUrl = await compressImage(file);
+        const compressedKB = Math.round((compressedDataUrl.length * 3) / 4 / 1024);
+
+        state.bot.draft.beforeImg = compressedDataUrl;
+        state.bot.draft.beforeImgInfo = 'Terkompresi otomatis: ' + originalKB + ' KB → ' + compressedKB + ' KB';
+        hideLoader();
+
+        state.bot.messages.push({
+          sender: 'user',
+          time: nowShortTime(),
+          text:
+            '<img src="' + compressedDataUrl + '" class="w-48 h-32 object-cover rounded-xl border border-white/30 mb-1.5" />' +
+            '<div class="text-[11px] opacity-90">📷 ' + escapeHtml(state.bot.draft.beforeImgInfo) + '</div>'
+        });
+        saveAppSession();
+
+        const botReply =
+          'Foto bukti berhasil diterima dan dikompresi!<br/><br/>' +
+          'Langkah terakhir, mohon masukkan <b>Nama Lengkap Anda</b> dan <b>Nomor Telepon / WhatsApp aktif</b> di bawah ini agar kami dapat menerbitkan Nomor Laporan resmi.';
+
+        pushBotReplyWithTyping(botReply, 4);
+      } catch (err) {
+        hideLoader();
+        showToast(err.message, 'error');
+      }
+    }
+
+    function handleBotSkipPhoto() {
+      state.bot.draft.beforeImg = '';
+      state.bot.draft.beforeImgInfo = '';
+      state.bot.messages.push({ sender: 'user', time: nowShortTime(), text: 'Lewati lampiran foto' });
+      saveAppSession();
+
+      const botReply =
+        'Baik, laporan dilanjutkan tanpa lampiran foto.<br/><br/>' +
+        'Langkah terakhir, mohon masukkan <b>Nama Lengkap Anda</b> dan <b>Nomor Telepon / WhatsApp aktif</b> di bawah ini agar kami dapat menerbitkan Nomor Laporan resmi.';
+
+      pushBotReplyWithTyping(botReply, 4);
+    }
+
+    async function handleBotStep4Submit(e) {
+      e.preventDefault();
+      const nameEl = document.getElementById('botNameInput');
+      const phoneEl = document.getElementById('botPhoneInput');
+      const pelaporName = (nameEl ? nameEl.value : state.bot.inputDraftName).trim();
+      const phoneRaw = (phoneEl ? phoneEl.value : state.bot.inputDraftPhone).trim();
+      const phone = normalizePhone(phoneRaw);
+
+      if (!pelaporName) return showToast('Mohon masukkan nama pelapor.', 'warning');
+      if (!phone || phone.length < 9) return showToast('Masukkan nomor telepon / WA yang valid (contoh: 081234567890).', 'warning');
+
+      state.bot.draft.pelaporName = pelaporName;
+      state.bot.draft.phone = phone;
+      state.bot.inputDraftName = '';
+      state.bot.inputDraftPhone = '';
+
+      state.bot.messages.push({
+        sender: 'user',
+        time: nowShortTime(),
+        text: '👤 <b>' + escapeHtml(pelaporName) + '</b><br/>📱 ' + escapeHtml(phone)
+      });
+      render();
+      scrollChatBottom();
+
+      const now = new Date();
+      const ymd = '' + now.getFullYear() + String(now.getMonth() + 1).padStart(2, '0') + String(now.getDate()).padStart(2, '0');
+      const rand4 = String(Math.floor(1000 + Math.random() * 9000));
+      const generatedId = 'SPP-' + ymd + '-' + rand4;
+
+      const payload = {
+        id: generatedId,
+        transcript: state.bot.draft.transcript,
+        category: state.bot.draft.category,
+        location: state.bot.draft.location,
+        beforeImg: state.bot.draft.beforeImg,
+        geoTag: state.bot.draft.geoTag,
+        lat: state.bot.draft.lat,
+        lng: state.bot.draft.lng,
+        phone: phone,
+        pelaporName: pelaporName
+      };
+
+      showLoader('Menerbitkan Nomor Laporan...', 'Menyimpan tiket ke Spreadsheet & foto ke Google Drive');
+      try {
+        const res = await callServer('createComplaint', payload);
+        if (!res || !res.success) throw new Error(res ? res.message : 'Gagal mengirim laporan.');
+
+        state.bot.createdTicket = res.data;
+        state.complaints.unshift(res.data);
+        state.bot.step = 5;
+        state.bot.messages.push({
+          sender: 'bot',
+          time: nowShortTime(),
+          text: '✅ <b>Laporan Berhasil Terdaftar!</b><br/>Terima kasih <b>' + escapeHtml(pelaporName) + '</b>. Nomor laporan resmi Anda adalah <b>' + escapeHtml(res.data.id) + '</b>. Simpan nomor tiket atau pindai QR Code di bawah untuk melacak tindak lanjut petugas.'
+        });
+        saveAppSession();
+        showToast('Nomor laporan terbit: ' + res.data.id, 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        hideLoader();
+        render();
+        scrollChatBottom();
+      }
+    }
+
+    function scrollChatBottom() {
+      setTimeout(() => {
+        const chatBox = document.getElementById('chatMessagesBox');
+        if (chatBox) chatBox.scrollTop = chatBox.scrollHeight;
+      }, 60);
+    }
+
+    function handleStatusSearch(e) {
+      e.preventDefault();
+      const input = document.getElementById('statusSearchInput');
+      const query = input ? input.value.trim() : '';
+      if (!query) return showToast('Masukkan ID Tiket (contoh: SPP-20261212-1234).', 'warning');
+      state.statusSearchId = query;
+      state.statusSearched = true;
+      state.statusSearchResult = state.complaints.find((c) => c.id.toLowerCase() === query.toLowerCase()) || null;
+      saveAppSession();
+      render();
+    }
+
+    // ========================================================================
+    // 8. AUTENTIKASI ADMIN & AKSI DASHBOARD (MULTI-PETUGAS, BAP, EKSPOR)
+    // ========================================================================
+    function handleAdminLogin(e) {
+      e.preventDefault();
+      const email = document.getElementById('loginEmail').value.trim().toLowerCase();
+      const password = document.getElementById('loginPassword').value;
+      const found = state.accounts.find((a) => a.email === email && a.password === password);
+      if (!found) return showToast('Email atau kata sandi kedinasan tidak valid.', 'error');
+      if (found.status !== 'Aktif') return showToast('Akun masih Pending. Menunggu persetujuan Super Admin / Admin Teknis.', 'warning');
+      state.pendingAuthUser = found;
+      state.authTab = 'OTP';
+      showToast('Kredensial valid. Masukkan kode OTP kedinasan (123456).', 'info');
+      render();
+    }
+
+    function handleOtpVerify(e) {
+      e.preventDefault();
+      const otp = document.getElementById('otpInput').value.trim();
+      if (otp !== OTP_CODE) return showToast('Kode OTP salah. Gunakan 123456.', 'error');
+      state.currentUser = state.pendingAuthUser;
+      state.pendingAuthUser = null;
+      state.view = 'DASHBOARD_ADMIN';
+      state.adminTab = 'ADUAN';
+      state.statusFilter = 'Semua';
+      saveAppSession();
+      showToast('Selamat datang, ' + state.currentUser.name + ' (' + state.currentUser.role + ')', 'success');
+      render();
+    }
+
+    async function handleRegisterAdmin(e) {
+      e.preventDefault();
+      const name = document.getElementById('regName').value.trim();
+      const email = document.getElementById('regEmail').value.trim().toLowerCase();
+      const password = document.getElementById('regPassword').value;
+      const selectedUnit = REGISTER_UNIT_OPTIONS[Number(document.getElementById('regUnit').value)];
+      if (!name || !email || !password || !selectedUnit) return showToast('Lengkapi seluruh kolom.', 'warning');
+      showLoader('Mendaftarkan Akun...', 'Menyimpan ke antrean persetujuan');
+      try {
+        const res = await callServer('registerAdmin', { name: name, email: email, password: password, role: selectedUnit.role, bidang: selectedUnit.bidang });
+        if (!res || !res.success) throw new Error(res ? res.message : 'Gagal mendaftar.');
+        showToast(res.message, 'success');
+        await syncAllData(true);
+        state.authTab = 'LOGIN';
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        hideLoader();
+        render();
+      }
+    }
+
+    function handleLogout() {
+      state.currentUser = null;
+      state.pendingAuthUser = null;
+      state.activeModal = null;
+      state.view = 'PORTAL';
+      saveAppSession();
+      showToast('Anda telah keluar dari Dashboard Aparatur.', 'info');
+      render();
+    }
+
+    function getVisibleComplaintsForAdmin() {
+      const user = state.currentUser;
+      if (!user) return [];
+      let list = [...state.complaints];
+      if (user.role === 'Admin Bidang') {
+        list = list.filter((t) => Array.isArray(t.disposisi) && t.disposisi.includes(user.bidang));
+      }
+      if (state.statusFilter === 'Laporan Masuk') list = list.filter((t) => t.status === 'Laporan Masuk');
+      else if (state.statusFilter === 'Diproses & Tindak') list = list.filter((t) => t.status === 'Diproses' || t.status === 'Ditindaklanjuti');
+      else if (state.statusFilter === 'Menunggu Verifikasi') list = list.filter((t) => t.status === 'Menunggu Verifikasi');
+      else if (state.statusFilter === 'Selesai') list = list.filter((t) => t.status === 'Selesai');
+
+      const q = state.searchQuery.trim().toLowerCase();
+      if (q) {
+        list = list.filter((t) =>
+          (t.id || '').toLowerCase().includes(q) ||
+          (t.pelaporName || '').toLowerCase().includes(q) ||
+          (t.phone || '').toLowerCase().includes(q) ||
+          (t.category || '').toLowerCase().includes(q) ||
+          (t.location || '').toLowerCase().includes(q) ||
+          (t.transcript || '').toLowerCase().includes(q) ||
+          (Array.isArray(t.petugas) && t.petugas.some((p) => (p.name || '').toLowerCase().includes(q)))
+        );
+      }
+      return list;
+    }
+
+    function handleAdminSearchInput(val) {
+      state.searchQuery = val;
+      const listWrap = document.getElementById('adminTicketListWrap');
+      const countEl = document.getElementById('adminFilteredCount');
+      if (listWrap && countEl) {
+        const isTopAdmin = state.currentUser && (state.currentUser.role === 'Super Admin' || state.currentUser.role === 'Admin Teknis');
+        const filtered = getVisibleComplaintsForAdmin();
+        countEl.innerHTML = 'Menampilkan <b>' + filtered.length + '</b> tiket (' + escapeHtml(state.statusFilter) + ')';
+        listWrap.innerHTML = renderTicketCardsHtml(filtered, isTopAdmin);
+      }
+    }
+
+    function openDetailModal(id) { state.activeTicketId = id; state.activeModal = 'DETAIL'; renderModal(); }
+    function openDisposisiModal(id) { state.activeTicketId = id; state.activeModal = 'DISPOSISI'; renderModal(); }
+    function openSelesaiModal(id) { state.activeTicketId = id; state.activeModal = 'SELESAI'; window._tempAfterImg = ''; window._tempAfterImgInfo = ''; renderModal(); }
+    function closeModal() { state.activeModal = null; state.lightboxUrl = ''; state.confirmModal = null; renderModal(); }
+
+    function openPetugasModal(ticketId, mode) {
+      const t = state.complaints.find((c) => c.id === ticketId);
+      if (!t) return;
+      state.activeTicketId = ticketId;
+      state.petugasFormMode = mode || 'TINDAKLANJUTI';
+      state.petugasFormNote = '';
+      if (Array.isArray(t.petugas) && t.petugas.length > 0) {
+        state.petugasFormRows = t.petugas.map((p) => ({
+          name: p.name || '',
+          nip: p.nip || '',
+          jabatan: p.jabatan || '',
+          bidang: p.bidang || (state.currentUser ? state.currentUser.bidang : '')
+        }));
+      } else {
+        state.petugasFormRows = [{
+          name: '',
+          nip: '',
+          jabatan: 'Ketua Tim / Petugas Lapangan',
+          bidang: state.currentUser ? state.currentUser.bidang : ''
+        }];
+      }
+      state.activeModal = 'PETUGAS';
+      renderModal();
+    }
+
+    function syncPetugasInputsFromDOM() {
+      state.petugasFormRows = state.petugasFormRows.map((row, idx) => {
+        const nEl = document.getElementById('ptgName_' + idx);
+        const nipEl = document.getElementById('ptgNip_' + idx);
+        const jabEl = document.getElementById('ptgJab_' + idx);
+        return {
+          name: nEl ? nEl.value : row.name,
+          nip: nipEl ? nipEl.value : row.nip,
+          jabatan: jabEl ? jabEl.value : row.jabatan,
+          bidang: row.bidang || (state.currentUser ? state.currentUser.bidang : '')
+        };
+      });
+      const noteEl = document.getElementById('petugasNoteInput');
+      if (noteEl) state.petugasFormNote = noteEl.value;
+    }
+
+    function addPetugasRow() {
+      syncPetugasInputsFromDOM();
+      state.petugasFormRows.push({
+        name: '',
+        nip: '',
+        jabatan: 'Anggota Tim Lapangan',
+        bidang: state.currentUser ? state.currentUser.bidang : ''
+      });
+      renderModal();
+    }
+
+    function removePetugasRow(idx) {
+      syncPetugasInputsFromDOM();
+      if (state.petugasFormRows.length <= 1) return showToast('Minimal harus ada 1 petugas.', 'warning');
+      state.petugasFormRows.splice(idx, 1);
+      renderModal();
+    }
+
+    async function submitPetugasModal(e) {
+      e.preventDefault();
+      syncPetugasInputsFromDOM();
+      const validRows = state.petugasFormRows.filter((r) => r.name && r.name.trim() !== '');
+      if (validRows.length === 0) return showToast('Masukkan minimal 1 nama petugas.', 'warning');
+
+      const actionType = state.petugasFormMode === 'UPDATE_PETUGAS' ? 'UPDATE_PETUGAS' : 'TINDAKLANJUTI';
+      showLoader('Menyimpan Petugas Lapangan...', 'Petugas #1 otomatis menjadi Penandatangan Berita Acara');
+      try {
+        const res = await callServer('updateComplaintAction', {
+          ticketId: state.activeTicketId,
+          actionType: actionType,
+          petugas: validRows,
+          note: state.petugasFormNote.trim(),
+          actorName: state.currentUser.name,
+          actorRole: state.currentUser.role,
+          actorBidang: state.currentUser.bidang
+        });
+        if (!res || !res.success) throw new Error(res ? res.message : 'Gagal menyimpan petugas.');
+        replaceTicketInState(res.data);
+        state.activeModal = actionType === 'UPDATE_PETUGAS' ? 'DETAIL' : null;
+        showToast('Daftar petugas tersimpan (Penandatangan BAP: ' + validRows[0].name + ').', 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        hideLoader();
+        render();
+      }
+    }
+
+    async function submitDisposisi(e) {
+      e.preventDefault();
+      const selected = Array.from(document.querySelectorAll('input[name="disposisiBidang"]:checked')).map((cb) => cb.value);
+      const note = document.getElementById('disposisiNote').value.trim();
+      if (selected.length === 0) return showToast('Pilih minimal satu bidang tujuan.', 'warning');
+
+      showLoader('Menyimpan Disposisi...', 'Meneruskan laporan ke bidang terkait');
+      try {
+        const res = await callServer('updateComplaintAction', {
+          ticketId: state.activeTicketId, actionType: 'DISPOSISI', disposisi: selected, note: note,
+          actorName: state.currentUser.name, actorRole: state.currentUser.role, actorBidang: state.currentUser.bidang
+        });
+        if (!res || !res.success) throw new Error(res ? res.message : 'Gagal disposisi.');
+        replaceTicketInState(res.data);
+        state.activeModal = null;
+        showToast('Tiket berhasil didisposisikan!', 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        hideLoader();
+        render();
+      }
+    }
+
+    async function handleSelesaiPhotoSelect(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      try {
+        showLoader('Mengompresi Foto Bukti...', 'Kompresi otomatis maks 800px (JPEG 0.7)');
+        const origKB = Math.round(file.size / 1024);
+        const compressed = await compressImage(file);
+        const newKB = Math.round((compressed.length * 3) / 4 / 1024);
+        window._tempAfterImg = compressed;
+        window._tempAfterImgInfo = origKB + ' KB → ' + newKB + ' KB (Terkompresi)';
+        hideLoader();
+        renderModal();
+      } catch (err) {
+        hideLoader();
+        showToast(err.message, 'error');
+      }
+    }
+
+    async function submitAjukanSelesai(e) {
+      e.preventDefault();
+      const note = document.getElementById('selesaiNote').value.trim();
+      const ticket = state.complaints.find((c) => c.id === state.activeTicketId);
+      const imgToSend = window._tempAfterImg || (ticket ? ticket.afterImg : '');
+      if (!imgToSend) return showToast('Wajib melampirkan foto bukti penyelesaian (SESUDAH).', 'warning');
+
+      showLoader('Mengajukan Penyelesaian...', 'Mengunggah foto bukti ke Google Drive');
+      try {
+        const res = await callServer('updateComplaintAction', {
+          ticketId: state.activeTicketId, actionType: 'UPLOAD_SELESAI', afterImg: imgToSend, note: note,
+          actorName: state.currentUser.name, actorRole: state.currentUser.role, actorBidang: state.currentUser.bidang
+        });
+        if (!res || !res.success) throw new Error(res ? res.message : 'Gagal mengajukan selesai.');
+        replaceTicketInState(res.data);
+        window._tempAfterImg = '';
+        state.activeModal = null;
+        showToast('Diajukan! Status kini Menunggu Verifikasi.', 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        hideLoader();
+        render();
+      }
+    }
+
+    function handleVerifikasiAkhir(ticketId) {
+      openConfirmModal(
+        'Konfirmasi Verifikasi Akhir',
+        'Tandai tiket ' + ticketId + ' sebagai SELESAI secara resmi? Notifikasi WhatsApp untuk pelapor akan disiapkan otomatis.',
+        'Ya, Verifikasi Selesai',
+        'bg-emerald-600 hover:bg-emerald-700 text-white',
+        async () => {
+          showLoader('Memverifikasi Akhir...', 'Menyimpan status SELESAI di Spreadsheet');
+          try {
+            const res = await callServer('updateComplaintAction', {
+              ticketId: ticketId, actionType: 'VERIFIKASI_AKHIR',
+              note: 'Diverifikasi tuntas oleh ' + state.currentUser.name,
+              actorName: state.currentUser.name, actorRole: state.currentUser.role, actorBidang: state.currentUser.bidang
+            });
+            if (!res || !res.success) throw new Error(res ? res.message : 'Gagal verifikasi akhir.');
+            replaceTicketInState(res.data);
+            const waInfo = buildWhatsAppVerificationUrl(res.data);
+            state.waNotifyData = Object.assign({ ticket: res.data }, waInfo);
+            state.activeModal = 'WA_NOTIFY';
+            showToast('Tiket resmi SELESAI!', 'success');
+            if (waInfo.url) window.open(waInfo.url, '_blank', 'noopener,noreferrer');
+          } catch (err) {
+            showToast(err.message, 'error');
+          } finally {
+            hideLoader();
+            render();
+          }
+        }
+      );
+    }
+
+    function handleDeleteTicket(ticketId) {
+      openConfirmModal(
+        'Hapus Tiket Permanen',
+        'Hapus permanen tiket ' + ticketId + ' dari Google Spreadsheet? Tindakan ini tidak dapat dibatalkan.',
+        'Hapus Permanen',
+        'bg-accent hover:bg-rose-600 text-white',
+        async () => {
+          showLoader('Menghapus Tiket...', 'Menghapus data dari Spreadsheet');
+          try {
+            const res = await callServer('deleteComplaint', ticketId, state.currentUser.email);
+            if (!res || !res.success) throw new Error(res ? res.message : 'Gagal menghapus tiket.');
+            state.complaints = state.complaints.filter((c) => c.id !== ticketId);
+            if (state.activeTicketId === ticketId) state.activeModal = null;
+            showToast(res.message, 'success');
+          } catch (err) {
+            showToast(err.message, 'error');
+          } finally {
+            hideLoader();
+            render();
+          }
+        }
+      );
+    }
+
+    async function handleDetailPhotoUpdate(event, ticketId, photoType) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      try {
+        showLoader('Mengompresi & Mengunggah Foto...', 'Memperbarui foto ' + photoType + ' ke Drive');
+        const compressed = await compressImage(file);
+        const res = await callServer('updateComplaintAction', {
+          ticketId: ticketId, actionType: 'UPDATE_PHOTO', photoType: photoType, photoData: compressed,
+          actorName: state.currentUser.name, actorRole: state.currentUser.role, actorBidang: state.currentUser.bidang
+        });
+        if (!res || !res.success) throw new Error(res ? res.message : 'Gagal memperbarui foto.');
+        replaceTicketInState(res.data);
+        showToast('Foto ' + photoType + ' berhasil diperbarui.', 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        hideLoader();
+        render();
+      }
+    }
+
+    async function handleBankDataUpload(event, ticketId) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      if (file.size > 10 * 1024 * 1024) return showToast('Ukuran dokumen maksimal 10 MB.', 'warning');
+      try {
+        showLoader('Mengunggah Dokumen BAP...', 'Menyimpan ' + file.name + ' ke Google Drive');
+        const base64Data = await readFileAsBase64(file);
+        const res = await callServer('updateComplaintAction', {
+          ticketId: ticketId, actionType: 'UPLOAD_BANK_DATA', fileData: base64Data, fileName: file.name,
+          fileType: file.type || 'application/octet-stream',
+          actorName: state.currentUser.name, actorRole: state.currentUser.role, actorBidang: state.currentUser.bidang
+        });
+        if (!res || !res.success) throw new Error(res ? res.message : 'Gagal mengunggah Bank Data.');
+        replaceTicketInState(res.data);
+        showToast('Dokumen berhasil ditambahkan ke Bank Data.', 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        hideLoader();
+        render();
+      }
+    }
+
+    async function handleApproveAccount(email) {
+      showLoader('Menyetujui Akun...', 'Mengaktifkan ' + email);
+      try {
+        const res = await callServer('approveAdmin', email);
+        if (!res || !res.success) throw new Error(res ? res.message : 'Gagal menyetujui.');
+        showToast(res.message, 'success');
+        await syncAllData(true);
+      } catch (err) { showToast(err.message, 'error'); }
+      finally { hideLoader(); render(); }
+    }
+
+    function handleRejectAccount(email) {
+      openConfirmModal('Tolak / Hapus Akun', 'Yakin ingin menolak atau menghapus akun ' + email + '?', 'Ya, Hapus', 'bg-accent hover:bg-rose-600 text-white', async () => {
+        showLoader('Menghapus Akun...', email);
+        try {
+          const res = await callServer('rejectAdmin', email);
+          if (!res || !res.success) throw new Error(res ? res.message : 'Gagal menolak.');
+          showToast(res.message, 'success');
+          await syncAllData(true);
+        } catch (err) { showToast(err.message, 'error'); }
+        finally { hideLoader(); render(); }
+      });
+    }
+
+    async function handleAddContact(e) {
+      e.preventDefault();
+      const name = document.getElementById('newContactName').value.trim();
+      const number = document.getElementById('newContactNumber').value.trim();
+      if (!name || !number) return showToast('Nama dan nomor wajib diisi.', 'warning');
+      await persistContacts([...state.contacts, { id: 'KDR-' + Date.now().toString().slice(-4), name: name, number: number }]);
+    }
+
+    function handleDeleteContact(idx) {
+      const target = state.contacts[idx];
+      openConfirmModal('Hapus Kontak Darurat', 'Hapus "' + (target ? target.name : '') + '"?', 'Hapus', 'bg-accent hover:bg-rose-600 text-white', async () => {
+        await persistContacts(state.contacts.filter((_, i) => i !== idx));
+      });
+    }
+
+    async function persistContacts(list) {
+      showLoader('Menyimpan Kontak...', 'Memperbarui sheet KontakDarurat');
+      try {
+        const res = await callServer('saveContacts', list);
+        if (!res || !res.success) throw new Error(res ? res.message : 'Gagal menyimpan kontak.');
+        state.contacts = res.data || list;
+        showToast('Kontak darurat diperbarui.', 'success');
+      } catch (err) { showToast(err.message, 'error'); }
+      finally { hideLoader(); render(); }
+    }
+
+    function replaceTicketInState(updatedTicket) {
+      const idx = state.complaints.findIndex((c) => c.id === updatedTicket.id);
+      if (idx > -1) state.complaints[idx] = updatedTicket;
+      else state.complaints.unshift(updatedTicket);
+    }
+
+    function exportComplaintsCSV(useDateRange) {
+      let data = [...state.complaints];
+      if (state.currentUser && state.currentUser.role === 'Admin Bidang') {
+        data = data.filter((t) => Array.isArray(t.disposisi) && t.disposisi.includes(state.currentUser.bidang));
+      }
+      if (useDateRange) {
+        const sEl = document.getElementById('exportStartDate');
+        const eEl = document.getElementById('exportEndDate');
+        const start = (sEl && sEl.value) || state.exportStartDate;
+        const end = (eEl && eEl.value) || state.exportEndDate;
+        if (!start || !end) return showToast('Pilih tanggal awal & akhir.', 'warning');
+        data = data.filter((t) => { const d = String(t.timestamp || '').slice(0, 10); return d >= start && d <= end; });
+      }
+      if (data.length === 0) return showToast('Tidak ada data laporan untuk diekspor.', 'warning');
+
+      const headers = ['ID Tiket', 'Waktu Laporan', 'Nama Pelapor', 'Nomor WA Pelapor', 'Kategori', 'Status', 'Lokasi', 'Koordinat GPS', 'Disposisi Bidang', 'Petugas Ditugaskan (Urutan 1 = Penandatangan BAP)', 'Isi Aduan', 'Foto Sebelum', 'Foto Sesudah', 'Jumlah BAP'];
+      const esc = (v) => '"' + String(v === null || v === undefined ? '' : v).replace(/"/g, '""') + '"';
+      const rows = data.map((t) => [
+        t.id, t.timestamp, t.pelaporName || 'Pelapor', t.phone || '-', t.category, t.status, t.location,
+        t.geoTag || (t.lat && t.lng ? t.lat + ', ' + t.lng : '-'),
+        Array.isArray(t.disposisi) ? t.disposisi.join('; ') : '',
+        Array.isArray(t.petugas) ? t.petugas.map((p, i) => (i + 1) + '. ' + p.name + (p.nip ? ' (' + p.nip + ')' : '')).join('; ') : '',
+        t.transcript, t.beforeImg || '-', t.afterImg || '-', Array.isArray(t.bankData) ? t.bankData.length : 0
+      ].map(esc).join(','));
+
+      const blob = new Blob(['\uFEFF' + [headers.map(esc).join(','), ...rows].join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'Laporan_SIJUARA_POLPP' + (useDateRange ? '_' + document.getElementById('exportStartDate').value + '_sd_' + document.getElementById('exportEndDate').value : '_SEMUA') + '.csv';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('Berhasil mengunduh ' + data.length + ' baris laporan.', 'success');
+    }
+    // === AKHIR BAGIAN 2 DARI 3 ===
+    // ========================================================================
+    // 9. RENDER HALAMAN (PORTAL, MASYARAKAT, AUTH, DASHBOARD & MODAL)
+    // ========================================================================
+    function render() {
+      const root = document.getElementById('appRoot');
+      if (!root) return;
+      if (state.view === 'PORTAL') root.innerHTML = renderPortalView();
+      else if (state.view === 'MASYARAKAT') root.innerHTML = renderMasyarakatView();
+      else if (state.view === 'AUTH_ADMIN') root.innerHTML = renderAuthAdminView();
+      else if (state.view === 'DASHBOARD_ADMIN') root.innerHTML = renderDashboardAdminView();
+      renderModal();
+    }
+
+    function renderPortalView() {
+      const now = formatIndonesianDateTime(new Date());
+      const masuk = state.complaints.filter((c) => c.status === 'Laporan Masuk').length;
+      const tindak = state.complaints.filter((c) => ['Diproses', 'Ditindaklanjuti', 'Menunggu Verifikasi'].includes(c.status)).length;
+      const selesai = state.complaints.filter((c) => c.status === 'Selesai').length;
+
+      return `
+        <div class="min-h-screen flex flex-col bg-gradient-to-br from-dark via-primary to-slate-900 text-white relative overflow-hidden">
+          <div class="absolute -top-24 -right-24 w-96 h-96 rounded-full bg-secondary/20 blur-3xl pointer-events-none"></div>
+          <div class="absolute bottom-0 -left-24 w-96 h-96 rounded-full bg-accent/15 blur-3xl pointer-events-none"></div>
+
+          <header class="relative z-10 border-b border-white/10 bg-dark/40 backdrop-blur-md">
+            <div class="max-w-6xl mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-4">
+              <div class="flex items-center gap-3.5 sm:gap-4">
+                <div class="flex items-center gap-3.5 sm:gap-5 bg-gradient-to-r from-white via-sky-50 to-sky-100 border border-sky-200/90 rounded-2xl px-4 py-2 sm:px-5 sm:py-2.5 shadow-lg shadow-black/25 shrink-0">
+                  <img src="logo-pemkot.png" alt="Pemkot Lubuk Linggau" title="Pemerintah Kota Lubuk Linggau" class="h-14 sm:h-[68px] w-auto object-contain drop-shadow-sm" onerror="this.style.display='none'" />
+                  <img src="logo-satpolpp.png" alt="Satpol PP" title="Satuan Polisi Pamong Praja" class="h-14 sm:h-[68px] w-auto object-contain drop-shadow-sm" onerror="this.style.display='none'" />
+                  <img src="logo-linggaujuara.png" alt="Linggau Juara" title="Linggau Juara" class="h-14 sm:h-[68px] w-auto object-contain drop-shadow-sm" onerror="this.style.display='none'" />
+                </div>
+                <div>
+                  <h1 class="text-lg sm:text-2xl font-extrabold tracking-tight leading-none text-white">
+                    SI-JUARA <span class="text-secondary">POL PP</span>
+                  </h1>
+                  <p class="text-[11px] sm:text-xs text-sky-200 font-semibold mt-1 leading-snug">
+                    <span class="text-white font-extrabold">S</span>istem <span class="text-white font-extrabold">I</span>nformasi <span class="text-white font-extrabold">J</span>ejaring <span class="text-white font-extrabold">U</span>nggahan <span class="text-white font-extrabold">A</span>duan &amp; <span class="text-white font-extrabold">R</span>espons <span class="text-white font-extrabold">A</span>paratur
+                  </p>
+                  <p class="text-[10px] sm:text-[11px] text-slate-400 mt-0.5">Satuan Polisi Pamong Praja Kota Lubuk Linggau</p>
+                </div>
+              </div>
+              <div class="flex items-center gap-3 bg-white/10 border border-white/15 rounded-xl px-4 py-2">
+                <span class="material-icons-round text-secondary text-xl">schedule</span>
+                <div class="text-right">
+                  <div id="liveClockDate" class="text-[11px] text-slate-300 font-medium">${now.dateLabel}</div>
+                  <div id="liveClockTime" class="text-sm sm:text-base font-extrabold tracking-wider text-white">${now.timeLabel}</div>
+                </div>
+              </div>
+            </div>
+          </header>
+
+          <main class="relative z-10 flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-10 flex flex-col justify-center">
+            <div class="grid lg:grid-cols-12 gap-8 items-center">
+              <div class="lg:col-span-7 space-y-5">
+                <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-secondary/15 border border-secondary/30 text-sky-300 text-xs font-semibold">
+                  <span class="material-icons-round text-sm">auto_awesome</span>
+                  Didukung JUARA-Bot AI — Paham Bahasa Daerah Sumatera Selatan
+                </div>
+
+                <div class="bg-white/5 border-l-4 border-secondary rounded-r-2xl px-4 py-3 backdrop-blur-sm">
+                  <div class="text-xs sm:text-sm font-extrabold tracking-widest uppercase text-secondary">
+                    SI-JUARA POL PP KOTA LUBUK LINGGAU
+                  </div>
+                  <div class="text-sm sm:text-base font-bold text-white leading-snug mt-0.5">
+                    <span class="text-sky-300">S</span>istem <span class="text-sky-300">I</span>nformasi <span class="text-sky-300">J</span>ejaring <span class="text-sky-300">U</span>nggahan <span class="text-sky-300">A</span>duan &amp; <span class="text-sky-300">R</span>espons <span class="text-sky-300">A</span>paratur
+                  </div>
+                </div>
+
+                <h2 class="text-2xl sm:text-3xl lg:text-4xl font-extrabold leading-snug tracking-tight">
+                  Laporkan Gangguan <span class="text-secondary">Trantibum &amp; Linmas</span> Secara Cepat &amp; Transparan
+                </h2>
+
+                <p class="text-slate-300 text-sm sm:text-base leading-relaxed max-w-2xl">
+                  Wujudkan Kota Lubuk Linggau yang tertib, aman, dan nyaman bersama Satuan Polisi Pamong Praja. Laporkan pelanggaran Perda, PKL, kebisingan, maupun gangguan ketentraman umum langsung dari ponsel Anda—bahkan menggunakan bahasa daerah sehari-hari.
+                </p>
+                <div class="flex flex-wrap gap-3.5 pt-2">
+                  <button onclick="navigateToMasyarakat('BOT')" class="flex-1 sm:flex-none inline-flex items-center justify-center gap-2.5 bg-accent hover:bg-rose-600 text-white font-bold px-6 py-4 rounded-2xl shadow-xl shadow-accent/30 transition transform hover:-translate-y-0.5">
+                    <span class="material-icons-round">campaign</span> Lapor Pelanggaran
+                  </button>
+                  <button onclick="navigateToAuth()" class="flex-1 sm:flex-none inline-flex items-center justify-center gap-2.5 bg-white/10 hover:bg-white/20 border border-white/20 text-white font-bold px-6 py-4 rounded-2xl backdrop-blur-md transition">
+                    <span class="material-icons-round text-secondary">admin_panel_settings</span>
+                    ${state.currentUser ? 'Buka Dashboard (' + escapeHtml(state.currentUser.name) + ')' : 'Akses Aparatur / Admin'}
+                  </button>
+                </div>
+                <div class="flex flex-wrap items-center gap-4 pt-2 text-xs text-slate-400">
+                  <button onclick="navigateToMasyarakat('STATUS')" class="inline-flex items-center gap-1.5 hover:text-sky-300 transition"><span class="material-icons-round text-sm">track_changes</span> Cek Status Tiket</button>
+                  <span>•</span>
+                  <button onclick="navigateToMasyarakat('DARURAT')" class="inline-flex items-center gap-1.5 hover:text-rose-300 transition"><span class="material-icons-round text-sm">emergency</span> Kontak Darurat</button>
+                  <span>•</span>
+                  <button onclick="syncAllData(false)" class="inline-flex items-center gap-1.5 hover:text-white transition"><span class="material-icons-round text-sm">refresh</span> Segarkan Data <span id="lastSyncLabel">${state.lastSync ? '(' + state.lastSync + ')' : ''}</span></button>
+                </div>
+              </div>
+
+              <div class="lg:col-span-5">
+                <div class="bg-white/10 border border-white/15 backdrop-blur-xl rounded-3xl p-6 shadow-2xl">
+                  <div class="flex items-center justify-between mb-5">
+                    <div>
+                      <h3 class="font-bold text-white text-base">Statistik Publik Real-Time</h3>
+                      <p class="text-xs text-slate-300">Ringkasan kinerja respons aduan masyarakat</p>
+                    </div>
+                    <span class="px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 text-[11px] font-bold flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> LIVE</span>
+                  </div>
+                  <div class="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 gap-3.5">
+                    <div class="bg-dark/40 border border-white/10 rounded-2xl p-4 flex items-center justify-between">
+                      <div class="flex items-center gap-3"><div class="w-11 h-11 rounded-xl bg-accent/20 text-rose-400 flex items-center justify-center"><span class="material-icons-round">mark_email_unread</span></div><div><div class="text-xs text-slate-300">Laporan Masuk</div><div class="text-[11px] text-slate-400">Menunggu disposisi</div></div></div>
+                      <div class="text-3xl font-extrabold text-white">${masuk}</div>
+                    </div>
+                    <div class="bg-dark/40 border border-white/10 rounded-2xl p-4 flex items-center justify-between">
+                      <div class="flex items-center gap-3"><div class="w-11 h-11 rounded-xl bg-secondary/20 text-sky-400 flex items-center justify-center"><span class="material-icons-round">engineering</span></div><div><div class="text-xs text-slate-300">Ditindaklanjuti</div><div class="text-[11px] text-slate-400">Diproses & verifikasi</div></div></div>
+                      <div class="text-3xl font-extrabold text-sky-300">${tindak}</div>
+                    </div>
+                    <div class="bg-dark/40 border border-white/10 rounded-2xl p-4 flex items-center justify-between">
+                      <div class="flex items-center gap-3"><div class="w-11 h-11 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center"><span class="material-icons-round">verified</span></div><div><div class="text-xs text-slate-300">Selesai</div><div class="text-[11px] text-slate-400">Terverifikasi tuntas</div></div></div>
+                      <div class="text-3xl font-extrabold text-emerald-400">${selesai}</div>
+                    </div>
+                  </div>
+                  <div class="mt-5 pt-4 border-t border-white/10 flex items-center justify-between text-xs text-slate-300">
+                    <span>Total Seluruh Tiket Tercatat</span>
+                    <span class="font-extrabold text-white text-sm">${state.complaints.length} Aduan</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+${(state.portalConfig.showWalikota || state.portalConfig.showWakil || state.portalConfig.showKasat) ? `
+              <section class="mt-10 pt-8 border-t border-white/10">
+                <div class="flex items-center gap-2 text-sky-300 text-xs font-bold uppercase tracking-wider mb-4">
+                  <span class="material-icons-round text-base">record_voice_over</span>
+                  Sambutan & Arahan Pimpinan
+                </div>
+                <div class="grid ${(state.portalConfig.showWalikota || state.portalConfig.showWakil) && state.portalConfig.showKasat ? 'lg:grid-cols-12' : 'grid-cols-1'} gap-5">
+                  ${(state.portalConfig.showWalikota || state.portalConfig.showWakil) ? `
+                    <div class="lg:col-span-7 bg-white/10 border border-white/15 backdrop-blur-xl rounded-3xl p-5 sm:p-6 flex flex-col justify-between gap-4 shadow-xl">
+                      <div>
+                        <span class="inline-block px-2.5 py-0.5 rounded-full bg-secondary/20 text-sky-300 text-[10px] font-bold uppercase tracking-wide mb-4">Sambutan Pimpinan Daerah</span>
+                        <div class="flex flex-wrap items-start justify-center sm:justify-start gap-5">
+                          ${state.portalConfig.showWalikota ? `
+                            <div class="flex flex-col items-center text-center w-36">
+                              <div class="relative w-24 h-28 sm:w-28 sm:h-32 rounded-2xl overflow-hidden bg-dark/50 border-2 border-secondary/60 flex items-center justify-center shadow-lg">
+                                <span class="material-icons-round text-5xl text-slate-400 absolute">person</span>
+                                ${state.portalConfig.walikotaPhoto ? '<img src="' + escapeHtml(state.portalConfig.walikotaPhoto) + '" alt="Wali Kota Lubuk Linggau" class="w-full h-full object-cover object-top relative z-10" onerror="this.remove()" />' : ''}
+                              </div>
+                              <div class="font-extrabold text-white text-xs sm:text-sm mt-2 leading-snug">${escapeHtml(state.portalConfig.walikotaName)}</div>
+                              <div class="text-[11px] text-sky-300 leading-tight mt-0.5">${escapeHtml(state.portalConfig.walikotaTitle)}</div>
+                            </div>
+                          ` : ''}
+                          ${state.portalConfig.showWakil ? `
+                            <div class="flex flex-col items-center text-center w-36">
+                              <div class="relative w-24 h-28 sm:w-28 sm:h-32 rounded-2xl overflow-hidden bg-dark/50 border-2 border-secondary/60 flex items-center justify-center shadow-lg">
+                                <span class="material-icons-round text-5xl text-slate-400 absolute">person</span>
+                                ${state.portalConfig.wakilPhoto ? '<img src="' + escapeHtml(state.portalConfig.wakilPhoto) + '" alt="Wakil Wali Kota Lubuk Linggau" class="w-full h-full object-cover object-top relative z-10" onerror="this.remove()" />' : ''}
+                              </div>
+                              <div class="font-extrabold text-white text-xs sm:text-sm mt-2 leading-snug">${escapeHtml(state.portalConfig.wakilName)}</div>
+                              <div class="text-[11px] text-sky-300 leading-tight mt-0.5">${escapeHtml(state.portalConfig.wakilTitle)}</div>
+                            </div>
+                          ` : ''}
+                        </div>
+                      </div>
+                      <div class="bg-dark/30 border border-white/10 rounded-2xl p-3.5 text-xs sm:text-sm text-slate-200 italic leading-relaxed">
+                        "${escapeHtml(state.portalConfig.walikotaQuote)}"
+                      </div>
+                    </div>
+                  ` : ''}
+
+                  ${state.portalConfig.showKasat ? `
+                    <div class="lg:col-span-5 bg-white/10 border border-white/15 backdrop-blur-xl rounded-3xl p-5 sm:p-6 flex flex-col justify-between gap-4 shadow-xl">
+                      <div>
+                        <span class="inline-block px-2.5 py-0.5 rounded-full bg-accent/20 text-rose-300 text-[10px] font-bold uppercase tracking-wide mb-4">Arahan Kasat Pol PP</span>
+                        <div class="flex flex-col items-center text-center">
+                          <div class="relative w-24 h-28 sm:w-28 sm:h-32 rounded-2xl overflow-hidden bg-dark/50 border-2 border-accent/60 flex items-center justify-center shadow-lg">
+                            <span class="material-icons-round text-5xl text-slate-400 absolute">person</span>
+                            ${state.portalConfig.kasatPhoto ? '<img src="' + escapeHtml(state.portalConfig.kasatPhoto) + '" alt="Kasat Pol PP" class="w-full h-full object-cover object-top relative z-10" onerror="this.remove()" />' : ''}
+                          </div>
+                          <div class="font-extrabold text-white text-xs sm:text-sm mt-2 leading-snug">${escapeHtml(state.portalConfig.kasatName)}</div>
+                          <div class="text-[11px] text-rose-300 leading-tight mt-0.5">${escapeHtml(state.portalConfig.kasatTitle)}</div>
+                        </div>
+                      </div>
+                      <div class="bg-dark/30 border border-white/10 rounded-2xl p-3.5 text-xs sm:text-sm text-slate-200 italic leading-relaxed">
+                        "${escapeHtml(state.portalConfig.kasatQuote)}"
+                      </div>
+                    </div>
+                  ` : ''}
+                </div>
+              </section>
+            ` : ''}          
+</main>
+          <footer class="relative z-10 border-t border-white/10 py-4 text-center text-xs text-slate-400">
+            SI-JUARA POL PP • Layanan Pengaduan Trantibum & Linmas Berbasis Google Workspace
+          </footer>
+        </div>
+      `;
+    }
+
+    function renderMasyarakatView() {
+      return `
+        <div class="min-h-screen flex flex-col bg-surface">
+          <header class="bg-primary text-white sticky top-0 z-30 shadow-md">
+            <div class="max-w-4xl mx-auto px-4 py-3.5 flex items-center justify-between gap-3">
+              <div class="flex items-center gap-3">
+                <button onclick="navigateToPortal()" class="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center transition"><span class="material-icons-round text-xl">arrow_back</span></button>
+                <div>
+                  <h1 class="font-bold text-base leading-tight">Layanan Masyarakat</h1>
+                  <p class="text-[11px] text-sky-300">SI-JUARA POL PP • Respons Cepat</p>
+                </div>
+              </div>
+              <button onclick="syncAllData(false)" class="inline-flex items-center gap-1.5 text-xs bg-white/10 hover:bg-white/20 px-3 py-1.5 rounded-lg transition"><span class="material-icons-round text-sm">refresh</span> Segarkan</button>
+            </div>
+            <div class="max-w-4xl mx-auto px-4 flex gap-1 border-t border-white/10">
+              ${[
+                { id: 'BOT', label: 'JUARA-Bot (AI)', icon: 'smart_toy' },
+                { id: 'STATUS', label: 'Cek Status', icon: 'search' },
+                { id: 'DARURAT', label: 'Darurat', icon: 'emergency' }
+              ].map((t) => '<button onclick="setMasyarakatTab(\'' + t.id + '\')" class="flex-1 py-3 text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 border-b-2 transition ' + (state.masyarakatTab === t.id ? 'border-secondary text-secondary' : 'border-transparent text-slate-300 hover:text-white') + '"><span class="material-icons-round text-base">' + t.icon + '</span>' + t.label + '</button>').join('')}
+            </div>
+          </header>
+          <main class="flex-1 max-w-4xl w-full mx-auto px-3 sm:px-4 py-4 sm:py-6 flex flex-col">
+            ${state.masyarakatTab === 'BOT' ? renderJuaraBotTab() : ''}
+            ${state.masyarakatTab === 'STATUS' ? renderCekStatusTab() : ''}
+            ${state.masyarakatTab === 'DARURAT' ? renderDaruratTab() : ''}
+          </main>
+        </div>
+      `;
+    }
+
+    function renderJuaraBotTab() {
+      const b = state.bot;
+      const qrUrl = b.createdTicket ? 'https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=' + encodeURIComponent(b.createdTicket.id) : '';
+      const stepLabels = {
+        1: 'Tahap 1/4: Isi Laporan',
+        2: 'Tahap 2/4: Lokasi Aktual',
+        3: 'Tahap 3/4: Foto Bukti',
+        4: 'Tahap 4/4: Nama & Telepon',
+        5: 'Selesai — Tiket Terbit'
+      };
+
+      return `
+        <div class="bg-white rounded-3xl shadow-xl border border-sky-100 overflow-hidden flex flex-col h-[calc(100vh-155px)] min-h-[540px] max-h-[760px]">
+          <div class="bg-gradient-to-r from-primary to-slate-800 text-white px-4 sm:px-5 py-3.5 flex items-center justify-between shrink-0">
+            <div class="flex items-center gap-3">
+              <div class="relative">
+                <div class="w-10 h-10 rounded-full bg-secondary flex items-center justify-center shadow"><span class="material-icons-round text-white">smart_toy</span></div>
+                <span class="w-3 h-3 rounded-full bg-emerald-400 border-2 border-primary absolute bottom-0 right-0"></span>
+              </div>
+              <div>
+                <h2 class="font-bold text-sm sm:text-base leading-tight">JUARA-Bot Asisten Pelaporan</h2>
+                <p class="text-[11px] text-sky-300 mt-0.5">Online • <span class="font-semibold text-white">${stepLabels[b.step] || ''}</span></p>
+              </div>
+            </div>
+            <button onclick="resetJuaraBot(); render();" class="text-xs bg-white/10 hover:bg-white/20 px-3 py-1.5 rounded-xl flex items-center gap-1 transition"><span class="material-icons-round text-sm">restart_alt</span> Ulangi</button>
+          </div>
+
+          <div id="chatMessagesBox" class="flex-1 p-4 sm:p-5 space-y-3.5 overflow-y-auto chat-scroll bg-slate-100/80">
+            ${b.messages.map((m) => `
+              <div class="flex items-end gap-2 ${m.sender === 'user' ? 'justify-end' : 'justify-start'} animate-fade-up">
+                ${m.sender === 'bot' ? '<div class="w-7 h-7 rounded-full bg-secondary text-white flex items-center justify-center shrink-0 mb-1 shadow-sm"><span class="material-icons-round text-sm">smart_toy</span></div>' : ''}
+                <div class="max-w-[84%] sm:max-w-[76%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed shadow-sm ${m.sender === 'user' ? 'bg-primary text-white rounded-br-sm' : 'bg-white text-slate-800 border border-slate-200 rounded-bl-sm'}">
+                  <div>${m.text}</div>
+                  <div class="text-[10px] mt-1 text-right ${m.sender === 'user' ? 'text-sky-200/80' : 'text-slate-400'}">${escapeHtml(m.time || '')}</div>
+                </div>
+              </div>
+            `).join('')}
+
+            ${b.isTyping ? '<div class="flex items-end gap-2 justify-start animate-fade-up"><div class="w-7 h-7 rounded-full bg-secondary text-white flex items-center justify-center shrink-0 mb-1"><span class="material-icons-round text-sm">smart_toy</span></div><div class="bg-white border border-slate-200 rounded-2xl rounded-bl-sm px-4 py-3 shadow-sm flex items-center gap-1.5"><span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span></div></div>' : ''}
+
+            ${b.step === 5 && b.createdTicket ? `
+              <div class="bg-white border-2 border-emerald-300 rounded-2xl p-4 sm:p-5 shadow-md animate-fade-up max-w-xl">
+                <div class="flex flex-col sm:flex-row items-center gap-4">
+                  <div class="bg-white p-2 rounded-xl border border-slate-200 shrink-0"><img src="${qrUrl}" alt="QR Code" class="w-32 h-32" /></div>
+                  <div class="flex-1 text-center sm:text-left space-y-1">
+                    <span class="inline-block px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[11px] font-bold">NOMOR LAPORAN RESMI</span>
+                    <h3 class="text-xl font-extrabold text-primary tracking-wide">${escapeHtml(b.createdTicket.id)}</h3>
+                    <p class="text-xs text-slate-600"><b>Kategori:</b> ${escapeHtml(b.createdTicket.category)}</p>
+                    <p class="text-xs text-slate-600"><b>Pelapor:</b> ${escapeHtml(b.createdTicket.pelaporName)} (${escapeHtml(b.createdTicket.phone)})</p>
+                    <p class="text-xs text-slate-600"><b>Lokasi:</b> ${escapeHtml(b.createdTicket.location)}</p>
+                    <div class="pt-2 flex flex-wrap justify-center sm:justify-start gap-2">
+                      <button onclick="copyTicketId('${escapeHtml(b.createdTicket.id)}')" class="inline-flex items-center gap-1 bg-primary hover:bg-slate-800 text-white text-xs font-bold px-3 py-2 rounded-xl"><span class="material-icons-round text-sm">content_copy</span> Salin ID</button>
+                      <button onclick="state.statusSearchId='${escapeHtml(b.createdTicket.id)}'; state.statusSearchResult=state.bot.createdTicket; state.statusSearched=true; setMasyarakatTab('STATUS');" class="inline-flex items-center gap-1 bg-secondary hover:bg-sky-600 text-white text-xs font-bold px-3 py-2 rounded-xl"><span class="material-icons-round text-sm">visibility</span> Cek Status</button>
+                      <button onclick="resetJuaraBot(); render();" class="inline-flex items-center gap-1 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold px-3 py-2 rounded-xl">Laporan Baru</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ` : ''}
+          </div>
+
+          <div class="p-3 sm:p-4 bg-white border-t border-slate-200 shrink-0">
+            ${b.step === 1 && !b.isTyping ? `
+              <form onsubmit="handleBotStep1Submit(event)" class="flex items-end gap-2">
+                <textarea id="botTextInput" rows="2" required oninput="state.bot.inputDraftText=this.value" placeholder="Ketik laporan Anda di sini (contoh: Tolong nian pak, di simpang pasar banyak wong bedagang nutup trotoar...)" class="flex-1 rounded-2xl border border-slate-300 bg-graylight px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-secondary resize-none">${escapeHtml(b.inputDraftText)}</textarea>
+                <button type="submit" class="w-12 h-12 bg-secondary hover:bg-sky-600 text-white rounded-2xl font-bold flex items-center justify-center shrink-0 shadow transition" title="Kirim Pesan"><span class="material-icons-round">send</span></button>
+              </form>
+            ` : ''}
+
+            ${b.step === 2 && !b.isTyping ? `
+              <form onsubmit="handleBotStep2Submit(event)" class="space-y-2.5">
+                <div class="flex flex-wrap items-center gap-2">
+                  <button type="button" onclick="handleGetGPSLocation()" class="inline-flex items-center gap-1.5 bg-sky-50 hover:bg-sky-100 text-secondary border border-sky-200 text-xs font-bold px-3 py-1.5 rounded-full transition"><span class="material-icons-round text-sm">my_location</span> Ambil Lokasi GPS Aktual</button>
+                  ${b.draft.geoTag ? '<span class="text-[11px] text-emerald-600 font-bold">✓ GPS: ' + escapeHtml(b.draft.geoTag) + '</span>' : ''}
+                </div>
+                <div class="flex items-center gap-2">
+                  <input id="botLocationInput" type="text" required value="${escapeHtml(b.draft.location)}" oninput="state.bot.draft.location=this.value" placeholder="Ketik alamat lengkap / patokan lokasi aktual..." class="flex-1 rounded-2xl border border-slate-300 bg-graylight px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-secondary" />
+                  <button type="submit" class="w-12 h-12 bg-secondary hover:bg-sky-600 text-white rounded-2xl flex items-center justify-center shrink-0 shadow transition" title="Kirim Lokasi"><span class="material-icons-round">send</span></button>
+                </div>
+              </form>
+            ` : ''}
+
+            ${b.step === 3 && !b.isTyping ? `
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <label class="flex items-center justify-center gap-2 bg-secondary hover:bg-sky-600 text-white font-bold py-3 px-4 rounded-2xl text-xs sm:text-sm cursor-pointer shadow transition">
+                  <span class="material-icons-round text-lg">photo_camera</span> Jepret Kamera
+                  <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" capture="environment" onchange="handleBotPhotoSelect(event)" class="hidden" />
+                </label>
+                <label class="flex items-center justify-center gap-2 bg-primary hover:bg-slate-800 text-white font-bold py-3 px-4 rounded-2xl text-xs sm:text-sm cursor-pointer shadow transition">
+                  <span class="material-icons-round text-lg">photo_library</span> Unggah Galeri
+                  <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onchange="handleBotPhotoSelect(event)" class="hidden" />
+                </label>
+                <button type="button" onclick="handleBotSkipPhoto()" class="flex items-center justify-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-3 px-4 rounded-2xl text-xs sm:text-sm transition">
+                  <span class="material-icons-round text-base">skip_next</span> Lewati Foto
+                </button>
+              </div>
+            ` : ''}
+
+            ${b.step === 4 && !b.isTyping ? `
+              <form onsubmit="handleBotStep4Submit(event)" class="flex flex-col sm:flex-row gap-2">
+                <input id="botNameInput" type="text" required value="${escapeHtml(b.inputDraftName)}" oninput="state.bot.inputDraftName=this.value" placeholder="Nama Lengkap Anda" class="flex-1 rounded-2xl border border-slate-300 bg-graylight px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-secondary" />
+                <input id="botPhoneInput" type="tel" required value="${escapeHtml(b.inputDraftPhone)}" oninput="state.bot.inputDraftPhone=this.value" placeholder="No. WA / Telp (08...)" class="sm:w-48 rounded-2xl border border-slate-300 bg-graylight px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-secondary" />
+                <button type="submit" class="bg-accent hover:bg-rose-600 text-white font-bold px-5 py-3 rounded-2xl text-sm flex items-center justify-center gap-1.5 shrink-0 shadow transition"><span class="material-icons-round text-base">send</span> Kirim</button>
+              </form>
+            ` : ''}
+
+            ${b.step === 5 ? '<div class="flex items-center justify-between gap-3 text-xs text-slate-500"><span>Percakapan laporan selesai. Nomor tiket telah terbit.</span><button onclick="resetJuaraBot(); render();" class="bg-primary text-white font-bold px-4 py-2 rounded-xl hover:bg-slate-800">Buat Laporan Baru</button></div>' : ''}
+            ${b.isTyping ? '<div class="text-xs text-slate-400 text-center py-2">JUARA-Bot sedang merespons...</div>' : ''}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderCekStatusTab() {
+      const t = state.statusSearchResult;
+      const stages = ['Laporan Masuk', 'Diproses', 'Ditindaklanjuti', 'Menunggu Verifikasi', 'Selesai'];
+      const currentIdx = t ? stages.indexOf(t.status) : -1;
+
+      return `
+        <div class="space-y-5">
+          <div class="bg-white rounded-3xl p-6 shadow-md border border-sky-100">
+            <h2 class="font-bold text-lg text-primary mb-1">Lacak Status Pengaduan</h2>
+            <p class="text-xs text-slate-500 mb-4">Masukkan ID Tiket dari JUARA-Bot (contoh: SPP-20261212-1234).</p>
+            <form onsubmit="handleStatusSearch(event)" class="flex gap-2">
+              <input id="statusSearchInput" type="text" value="${escapeHtml(state.statusSearchId)}" placeholder="Masukkan ID Tiket (SPP-...)" class="flex-1 rounded-xl border border-slate-300 px-4 py-3 text-sm font-semibold uppercase focus:outline-none focus:ring-2 focus:ring-secondary" />
+              <button type="submit" class="bg-primary hover:bg-slate-800 text-white font-bold px-5 rounded-xl text-sm flex items-center gap-1.5 transition"><span class="material-icons-round text-base">search</span> Cari</button>
+            </form>
+          </div>
+          ${state.statusSearched && !t ? '<div class="bg-white rounded-2xl p-8 text-center border border-rose-200"><span class="material-icons-round text-4xl text-accent mb-2">search_off</span><h3 class="font-bold text-primary">Tiket Tidak Ditemukan</h3><p class="text-xs text-slate-500 mt-1">Pastikan ID <b>' + escapeHtml(state.statusSearchId) + '</b> benar atau klik Segarkan.</p></div>' : ''}
+          ${t ? `
+            <div class="bg-white rounded-3xl p-6 shadow-md border border-sky-100 space-y-5 animate-fade-up">
+              <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
+                <div><span class="text-xs text-slate-500 font-semibold">ID TIKET</span><h3 class="text-xl font-extrabold text-primary">${escapeHtml(t.id)}</h3><p class="text-xs text-slate-500 mt-0.5">${escapeHtml(t.timestamp)}</p></div>
+                <span class="px-3.5 py-1.5 rounded-full text-xs font-bold border ${getStatusBadgeClass(t.status)}">${escapeHtml(t.status)}</span>
+              </div>
+              <div class="grid grid-cols-5 gap-1.5 text-center">${stages.map((st, idx) => '<div><div class="h-2 rounded-full ' + (idx <= currentIdx ? 'bg-secondary' : 'bg-slate-200') + '"></div><div class="text-[10px] mt-1.5 font-semibold leading-tight ' + (idx <= currentIdx ? 'text-primary' : 'text-slate-400') + '">' + st + '</div></div>').join('')}</div>
+              <div class="grid sm:grid-cols-2 gap-4 text-sm">
+                <div class="p-3.5 rounded-xl bg-graylight border border-slate-200"><div class="text-[11px] font-bold text-slate-500 uppercase">Kategori</div><div class="font-bold text-primary mt-0.5">${escapeHtml(t.category)}</div></div>
+                <div class="p-3.5 rounded-xl bg-graylight border border-slate-200"><div class="text-[11px] font-bold text-slate-500 uppercase">Lokasi Kejadian</div><div class="font-medium text-primary mt-0.5">${escapeHtml(t.location)}</div></div>
+              </div>
+              ${Array.isArray(t.disposisi) && t.disposisi.length > 0 ? '<div class="p-3.5 rounded-xl bg-surface border border-sky-200 text-xs"><span class="font-bold text-primary">Bidang Penanggung Jawab:</span> ' + escapeHtml(t.disposisi.join(', ')) + '</div>' : ''}
+              ${Array.isArray(t.petugas) && t.petugas.length > 0 ? '<div class="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs"><span class="font-bold text-amber-900">Petugas Lapangan Ditugaskan:</span> ' + escapeHtml(t.petugas.map((p) => p.name).join(', ')) + '</div>' : ''}
+              ${Array.isArray(t.history) && t.history.length > 0 ? '<div><h4 class="text-xs font-bold text-slate-500 uppercase mb-3">Linimasa Penanganan</h4><div class="space-y-3 border-l-2 border-sky-200 pl-4 ml-1.5">' + t.history.map((h) => '<div class="relative"><span class="w-2.5 h-2.5 rounded-full bg-secondary absolute -left-[21px] top-1.5"></span><div class="text-xs font-bold text-primary">' + escapeHtml(h.status) + ' <span class="font-normal text-slate-400">• ' + escapeHtml(h.time) + '</span></div><div class="text-xs text-slate-600 mt-0.5">' + escapeHtml(h.note) + '</div></div>').join('') + '</div></div>' : ''}
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }
+
+    function renderDaruratTab() {
+      return `
+        <div class="space-y-4">
+          <div class="bg-gradient-to-r from-accent to-rose-600 text-white rounded-3xl p-6 shadow-lg flex items-center gap-3">
+            <span class="material-icons-round text-3xl">emergency_share</span>
+            <div><h2 class="font-extrabold text-lg">Panggilan Darurat Cepat</h2><p class="text-xs text-rose-100">Klik tombol telepon untuk menghubungi instansi darurat secara langsung.</p></div>
+          </div>
+          <div class="grid sm:grid-cols-2 gap-4">
+            ${state.contacts.map((c) => '<div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200 flex items-center justify-between gap-4"><div class="flex items-center gap-3.5"><div class="w-12 h-12 rounded-2xl bg-rose-50 text-accent flex items-center justify-center"><span class="material-icons-round text-2xl">call</span></div><div><h3 class="font-bold text-primary text-sm sm:text-base">' + escapeHtml(c.name) + '</h3><p class="text-lg font-extrabold text-secondary tracking-wider">' + escapeHtml(c.number) + '</p></div></div><a href="tel:' + escapeHtml(c.number) + '" class="bg-accent hover:bg-rose-600 text-white font-bold px-4 py-2.5 rounded-xl text-xs inline-flex items-center gap-1.5 shadow transition"><span class="material-icons-round text-sm">phone_in_talk</span> Telepon</a></div>').join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderAuthAdminView() {
+      return `
+        <div class="min-h-screen bg-gradient-to-br from-dark via-primary to-slate-900 flex items-center justify-center p-4">
+          <div class="w-full max-w-md bg-white rounded-3xl shadow-2xl overflow-hidden border border-slate-200 animate-fade-up">
+            <div class="bg-primary text-white p-6">
+              <button onclick="navigateToPortal()" class="inline-flex items-center gap-1 text-xs text-sky-300 hover:text-white mb-4"><span class="material-icons-round text-sm">arrow_back</span> Kembali ke Portal</button>
+              <div class="flex items-center gap-3">
+                <div class="w-11 h-11 rounded-xl bg-secondary flex items-center justify-center"><span class="material-icons-round text-white text-2xl">admin_panel_settings</span></div>
+                <div><h1 class="font-extrabold text-lg leading-tight">Akses Aparatur / Admin</h1><p class="text-xs text-slate-300">Portal Kedinasan SI-JUARA POL PP</p></div>
+              </div>
+            </div>
+            ${state.authTab !== 'OTP' ? '<div class="flex border-b border-slate-200 bg-graylight"><button onclick="state.authTab=\'LOGIN\'; render();" class="flex-1 py-3 text-xs font-bold border-b-2 transition ' + (state.authTab === 'LOGIN' ? 'border-secondary text-primary bg-white' : 'border-transparent text-slate-500') + '">Masuk Kedinasan</button><button onclick="state.authTab=\'REGISTER\'; render();" class="flex-1 py-3 text-xs font-bold border-b-2 transition ' + (state.authTab === 'REGISTER' ? 'border-secondary text-primary bg-white' : 'border-transparent text-slate-500') + '">Daftar Akun Baru</button></div>' : ''}
+            <div class="p-6">
+              ${state.authTab === 'LOGIN' ? '<form onsubmit="handleAdminLogin(event)" class="space-y-4"><div><label class="block text-xs font-bold text-slate-600 mb-1.5">Email Kedinasan</label><input id="loginEmail" type="email" required placeholder="nama@gmail.com" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-secondary" /></div><div><label class="block text-xs font-bold text-slate-600 mb-1.5">Kata Sandi</label><input id="loginPassword" type="password" required placeholder="••••••••" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-secondary" /></div><button type="submit" class="w-full bg-primary hover:bg-slate-800 text-white font-bold py-3 rounded-xl text-sm flex items-center justify-center gap-2 transition"><span class="material-icons-round text-base">login</span> Lanjut Verifikasi OTP</button></form>' : ''}
+              ${state.authTab === 'OTP' ? '<form onsubmit="handleOtpVerify(event)" class="space-y-4 text-center"><div class="w-14 h-14 mx-auto rounded-2xl bg-surface text-secondary flex items-center justify-center"><span class="material-icons-round text-3xl">verified_user</span></div><div><h2 class="font-bold text-primary text-base">Verifikasi Kode OTP Kedinasan</h2><p class="text-xs text-slate-500 mt-1">Akun: <b>' + escapeHtml(state.pendingAuthUser ? state.pendingAuthUser.email : '') + '</b></p></div><input id="otpInput" type="text" maxlength="6" required placeholder="Masukkan 6 digit OTP (123456)" class="w-full text-center tracking-[0.4em] font-extrabold text-lg rounded-xl border border-slate-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-secondary" /><button type="submit" class="w-full bg-secondary hover:bg-sky-600 text-white font-bold py-3 rounded-xl text-sm transition">Verifikasi & Masuk Dashboard</button><button type="button" onclick="state.authTab=\'LOGIN\'; state.pendingAuthUser=null; render();" class="text-xs text-slate-500 hover:text-primary">Batal / Ganti Akun</button></form>' : ''}
+              ${state.authTab === 'REGISTER' ? '<form onsubmit="handleRegisterAdmin(event)" class="space-y-3.5"><div><label class="block text-xs font-bold text-slate-600 mb-1">Nama Lengkap</label><input id="regName" type="text" required placeholder="Nama Pejabat / Petugas" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm" /></div><div><label class="block text-xs font-bold text-slate-600 mb-1">Email Kedinasan</label><input id="regEmail" type="email" required placeholder="email@gmail.com" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm" /></div><div><label class="block text-xs font-bold text-slate-600 mb-1">Kata Sandi</label><input id="regPassword" type="password" minlength="6" required placeholder="Minimal 6 karakter" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm" /></div><div><label class="block text-xs font-bold text-slate-600 mb-1">Unit Kerja / Bidang / Peran</label><select id="regUnit" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white">' + REGISTER_UNIT_OPTIONS.map((opt, idx) => '<option value="' + idx + '">' + escapeHtml(opt.label) + '</option>').join('') + '</select></div><p class="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-2.5">Akun baru masuk antrean <b>Pending</b> hingga disetujui Super Admin / Admin Teknis.</p><button type="submit" class="w-full bg-secondary hover:bg-sky-600 text-white font-bold py-3 rounded-xl text-sm transition">Ajukan Pendaftaran Akun</button></form>' : ''}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderDashboardAdminView() {
+      const user = state.currentUser;
+      if (!user) return renderAuthAdminView();
+      const isTopAdmin = user.role === 'Super Admin' || user.role === 'Admin Teknis';
+      const isExecutiveOrTop = isTopAdmin || user.role === 'Pimpinan';
+      const pendingCount = state.accounts.filter((a) => a.status === 'Pending').length;
+
+      return `
+        <div class="min-h-screen flex flex-col bg-graylight">
+          <header class="bg-primary text-white sticky top-0 z-30 shadow-md no-print">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
+              <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-secondary flex items-center justify-center"><span class="material-icons-round text-white">shield</span></div>
+                <div><h1 class="font-extrabold text-sm sm:text-base leading-tight">DASHBOARD SI-JUARA POL PP</h1><p class="text-[11px] text-sky-300">${escapeHtml(user.name)} • ${escapeHtml(user.role)} (${escapeHtml(user.bidang)})</p></div>
+              </div>
+              <div class="flex items-center gap-2">
+                <button onclick="navigateToPortal()" class="inline-flex items-center gap-1 bg-white/10 hover:bg-white/20 text-xs font-semibold px-3 py-2 rounded-xl transition" title="Ke Portal"><span class="material-icons-round text-sm">home</span></button>
+                <button onclick="syncAllData(false)" class="inline-flex items-center gap-1.5 bg-white/10 hover:bg-white/20 text-xs font-semibold px-3 py-2 rounded-xl transition"><span class="material-icons-round text-sm">sync</span><span class="hidden sm:inline">Segarkan</span><span id="lastSyncLabel" class="text-[10px] text-sky-300 hidden md:inline">${state.lastSync ? '(' + state.lastSync + ')' : ''}</span></button>
+                <button onclick="handleLogout()" class="inline-flex items-center gap-1.5 bg-accent hover:bg-rose-600 text-xs font-bold px-3.5 py-2 rounded-xl transition"><span class="material-icons-round text-sm">logout</span> Keluar</button>
+              </div>
+            </div>
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 flex gap-2 overflow-x-auto border-t border-white/10">
+              <button onclick="setAdminTab('ADUAN')" class="py-3 px-3 text-xs sm:text-sm font-bold border-b-2 whitespace-nowrap flex items-center gap-1.5 ${state.adminTab === 'ADUAN' ? 'border-secondary text-secondary' : 'border-transparent text-slate-300 hover:text-white'}"><span class="material-icons-round text-base">assignment</span> Daftar Aduan</button>
+              ${isTopAdmin ? '<button onclick="setAdminTab(\'AKUN\')" class="py-3 px-3 text-xs sm:text-sm font-bold border-b-2 whitespace-nowrap flex items-center gap-1.5 ' + (state.adminTab === 'AKUN' ? 'border-secondary text-secondary' : 'border-transparent text-slate-300 hover:text-white') + '"><span class="material-icons-round text-base">manage_accounts</span> Manajemen Akun ' + (pendingCount > 0 ? '<span class="bg-accent text-white text-[10px] px-1.5 py-0.5 rounded-full">' + pendingCount + '</span>' : '') + '</button><button onclick="setAdminTab(\'KONTAK\')" class="py-3 px-3 text-xs sm:text-sm font-bold border-b-2 whitespace-nowrap flex items-center gap-1.5 ' + (state.adminTab === 'KONTAK' ? 'border-secondary text-secondary' : 'border-transparent text-slate-300 hover:text-white') + '"><span class="material-icons-round text-base">contact_phone</span> Kontak Darurat</button><button onclick="setAdminTab(\'SAMBUTAN\')" class="py-3 px-3 text-xs sm:text-sm font-bold border-b-2 whitespace-nowrap flex items-center gap-1.5 ' + (state.adminTab === 'SAMBUTAN' ? 'border-secondary text-secondary' : 'border-transparent text-slate-300 hover:text-white') + '"><span class="material-icons-round text-base">record_voice_over</span> Sambutan</button>' : ''}
+              <button onclick="setAdminTab('EKSPOR')" class="py-3 px-3 text-xs sm:text-sm font-bold border-b-2 whitespace-nowrap flex items-center gap-1.5 ${state.adminTab === 'EKSPOR' ? 'border-secondary text-secondary' : 'border-transparent text-slate-300 hover:text-white'}"><span class="material-icons-round text-base">download</span> Ekspor & Cetak</button>
+            </div>
+          </header>
+          <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6">
+            ${state.adminTab === 'ADUAN' ? renderAdminAduanTab(isTopAdmin, isExecutiveOrTop) : ''}
+            ${state.adminTab === 'AKUN' && isTopAdmin ? renderAdminAkunTab() : ''}
+            ${state.adminTab === 'KONTAK' && isTopAdmin ? renderAdminKontakTab() : ''}
+${state.adminTab === 'SAMBUTAN' && isTopAdmin ? renderAdminSambutanTab() : ''}
+            ${state.adminTab === 'EKSPOR' ? renderAdminEksporTab() : ''}
+          </main>
+        </div>
+      `;
+    }
+
+    function renderTicketCardsHtml(filtered, isTopAdmin) {
+      const user = state.currentUser;
+      if (filtered.length === 0) {
+        return '<div class="bg-white rounded-2xl p-12 text-center border border-slate-200"><span class="material-icons-round text-4xl text-slate-300 mb-2">inbox</span><h3 class="font-bold text-primary">Belum Ada Tiket yang Cocok</h3><p class="text-xs text-slate-500 mt-1">Ubah filter status atau kata kunci pencarian.</p></div>';
+      }
+      return '<div class="grid gap-4">' + filtered.map((t) => {
+        const canField = user.role === 'Admin Bidang' || isTopAdmin;
+        const pNames = Array.isArray(t.petugas) ? t.petugas.map((p, idx) => idx === 0 ? p.name + ' (TTD BAP)' : p.name) : [];
+        return `
+          <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm hover:shadow-md transition">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div class="space-y-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="font-extrabold text-primary text-sm tracking-wide">${escapeHtml(t.id)}</span>
+                  <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${getStatusBadgeClass(t.status)}">${escapeHtml(t.status)}</span>
+                  <span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-surface text-secondary border border-sky-200">${escapeHtml(t.category)}</span>
+                </div>
+                <div class="text-xs text-slate-500 flex flex-wrap items-center gap-x-3 gap-y-1"><span><b class="text-slate-700">${escapeHtml(t.pelaporName || 'Pelapor')}</b> (${escapeHtml(t.phone || '-')})</span><span>• ${escapeHtml(t.timestamp)}</span></div>
+              </div>
+              <div class="flex flex-wrap gap-1.5 no-print">
+                <button onclick="openDetailModal('${escapeHtml(t.id)}')" class="inline-flex items-center gap-1 bg-slate-100 hover:bg-slate-200 text-primary text-xs font-bold px-3 py-1.5 rounded-lg transition"><span class="material-icons-round text-sm">visibility</span> Detail</button>
+                ${isTopAdmin ? '<button onclick="openDisposisiModal(\'' + escapeHtml(t.id) + '\')" class="inline-flex items-center gap-1 bg-secondary hover:bg-sky-600 text-white text-xs font-bold px-3 py-1.5 rounded-lg transition"><span class="material-icons-round text-sm">forward_to_inbox</span> Disposisi</button>' : ''}
+                ${canField && t.status === 'Diproses' ? '<button onclick="openPetugasModal(\'' + escapeHtml(t.id) + '\', \'TINDAKLANJUTI\')" class="inline-flex items-center gap-1 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold px-3 py-1.5 rounded-lg transition"><span class="material-icons-round text-sm">engineering</span> Tindaklanjuti</button>' : ''}
+                ${canField && (t.status === 'Diproses' || t.status === 'Ditindaklanjuti') ? '<button onclick="openSelesaiModal(\'' + escapeHtml(t.id) + '\')" class="inline-flex items-center gap-1 bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold px-3 py-1.5 rounded-lg transition"><span class="material-icons-round text-sm">task_alt</span> Ajukan Selesai</button>' : ''}
+                ${isTopAdmin && t.status === 'Menunggu Verifikasi' ? '<button onclick="handleVerifikasiAkhir(\'' + escapeHtml(t.id) + '\')" class="inline-flex items-center gap-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3 py-1.5 rounded-lg transition"><span class="material-icons-round text-sm">verified</span> Verifikasi Akhir</button>' : ''}
+                ${isTopAdmin ? '<button onclick="handleDeleteTicket(\'' + escapeHtml(t.id) + '\')" class="inline-flex items-center gap-1 bg-rose-50 hover:bg-accent text-accent hover:text-white text-xs font-bold px-2.5 py-1.5 rounded-lg border border-rose-200 transition" title="Hapus Permanen"><span class="material-icons-round text-sm">delete</span></button>' : ''}
+              </div>
+            </div>
+            <p class="text-sm text-slate-700 mt-3 line-clamp-2 whitespace-pre-line">${escapeHtml(t.transcript)}</p>
+            <div class="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+              <span class="inline-flex items-center gap-1"><span class="material-icons-round text-sm text-accent">location_on</span> ${escapeHtml(t.location)}</span>
+              <div class="flex flex-wrap items-center gap-2">
+                ${Array.isArray(t.disposisi) && t.disposisi.length > 0 ? '<span class="text-primary font-semibold bg-slate-100 px-2 py-0.5 rounded">Disposisi: ' + escapeHtml(t.disposisi.join(', ')) + '</span>' : '<span class="text-rose-500 italic">Belum didisposisikan</span>'}
+                ${pNames.length > 0 ? '<span class="text-amber-800 font-semibold bg-amber-50 border border-amber-200 px-2 py-0.5 rounded">Petugas: ' + escapeHtml(pNames.join(', ')) + '</span>' : ''}
+                ${Array.isArray(t.bankData) && t.bankData.length > 0 ? '<span class="text-secondary font-bold">📎 ' + t.bankData.length + ' BAP</span>' : ''}
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('') + '</div>';
+    }
+
+    function renderAdminAduanTab(isTopAdmin, isExecutiveOrTop) {
+      const user = state.currentUser;
+      const basePool = user.role === 'Admin Bidang' ? state.complaints.filter((t) => Array.isArray(t.disposisi) && t.disposisi.includes(user.bidang)) : state.complaints;
+      const filtered = getVisibleComplaintsForAdmin();
+      const counts = {
+        Semua: basePool.length,
+        'Laporan Masuk': basePool.filter((t) => t.status === 'Laporan Masuk').length,
+        'Diproses & Tindak': basePool.filter((t) => t.status === 'Diproses' || t.status === 'Ditindaklanjuti').length,
+        'Menunggu Verifikasi': basePool.filter((t) => t.status === 'Menunggu Verifikasi').length,
+        Selesai: basePool.filter((t) => t.status === 'Selesai').length
+      };
+      const catCounts = {};
+      for (const t of basePool) catCounts[t.category] = (catCounts[t.category] || 0) + 1;
+      const sortedCats = Object.entries(catCounts).sort((a, b) => b[1] - a[1]);
+
+      return `
+        <div class="space-y-6">
+          <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 no-print">
+            ${Object.entries(counts).map(([label, val]) => '<button onclick="setStatusFilter(\'' + label + '\')" class="text-left p-4 rounded-2xl border transition ' + (state.statusFilter === label ? 'bg-primary text-white border-primary shadow-lg' : 'bg-white text-primary border-slate-200 hover:border-secondary') + '"><div class="text-xs font-semibold ' + (state.statusFilter === label ? 'text-sky-300' : 'text-slate-500') + '">' + label + '</div><div class="text-2xl font-extrabold mt-1">' + val + '</div></button>').join('')}
+          </div>
+          ${isExecutiveOrTop && sortedCats.length > 0 ? '<div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm"><div class="flex items-center justify-between mb-3"><h2 class="font-bold text-sm text-primary flex items-center gap-2"><span class="material-icons-round text-secondary text-lg">bar_chart</span> Statistik Klasifikasi Aduan</h2><span class="text-xs text-slate-500">Total ' + basePool.length + ' tiket</span></div><div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">' + sortedCats.map(([cat, cnt]) => { const pct = basePool.length > 0 ? Math.round((cnt / basePool.length) * 100) : 0; return '<div class="p-3 rounded-xl bg-graylight border border-slate-200"><div class="flex items-center justify-between text-xs gap-2"><span class="font-semibold text-primary truncate">' + escapeHtml(cat) + '</span><span class="font-extrabold text-secondary shrink-0">' + cnt + ' (' + pct + '%)</span></div><div class="w-full h-1.5 bg-slate-200 rounded-full mt-2 overflow-hidden"><div class="h-full bg-secondary rounded-full" style="width:' + pct + '%"></div></div></div>'; }).join('') + '</div></div>' : ''}
+          <div class="flex flex-wrap items-center justify-between gap-3 no-print">
+            <div class="relative flex-1 min-w-[240px]">
+              <span class="material-icons-round text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 text-lg">search</span>
+              <input type="text" value="${escapeHtml(state.searchQuery)}" oninput="handleAdminSearchInput(this.value)" placeholder="Cari ID Tiket, nama pelapor, petugas, lokasi, kategori, atau isi laporan..." class="w-full pl-10 pr-4 py-2.5 rounded-xl bg-white border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-secondary" />
+            </div>
+            <div id="adminFilteredCount" class="text-xs text-slate-500 font-semibold">Menampilkan <b>${filtered.length}</b> tiket (${escapeHtml(state.statusFilter)})</div>
+          </div>
+          <div id="adminTicketListWrap">${renderTicketCardsHtml(filtered, isTopAdmin)}</div>
+        </div>
+      `;
+    }
+
+    function renderAdminAkunTab() {
+      const pending = state.accounts.filter((a) => a.status === 'Pending');
+      const active = state.accounts.filter((a) => a.status === 'Aktif');
+      return `
+        <div class="space-y-6">
+          <div class="bg-white rounded-2xl p-5 border border-amber-200 shadow-sm">
+            <h2 class="font-bold text-base text-primary mb-3 flex items-center gap-2"><span class="material-icons-round text-amber-500">pending_actions</span> Antrean Persetujuan Akun Baru (${pending.length})</h2>
+            ${pending.length === 0 ? '<p class="text-xs text-slate-500">Tidak ada pendaftaran baru.</p>' : '<div class="space-y-3">' + pending.map((a) => '<div class="p-4 rounded-xl bg-amber-50/70 border border-amber-200 flex flex-wrap items-center justify-between gap-3"><div><div class="font-bold text-sm text-primary">' + escapeHtml(a.name) + ' <span class="text-xs font-normal text-slate-500">(' + escapeHtml(a.email) + ')</span></div><div class="text-xs text-slate-600 mt-0.5">' + escapeHtml(a.role) + ' • ' + escapeHtml(a.bidang) + '</div></div><div class="flex gap-2"><button onclick="handleApproveAccount(\'' + escapeHtml(a.email) + '\')" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-2 rounded-lg">Setujui</button><button onclick="handleRejectAccount(\'' + escapeHtml(a.email) + '\')" class="bg-accent hover:bg-rose-600 text-white text-xs font-bold px-3.5 py-2 rounded-lg">Tolak</button></div></div>').join('') + '</div>'}
+          </div>
+          <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm overflow-x-auto">
+            <h2 class="font-bold text-base text-primary mb-3 flex items-center gap-2"><span class="material-icons-round text-secondary">group</span> Daftar Akun Kedinasan Aktif (${active.length})</h2>
+            <table class="w-full text-left text-xs">
+              <thead class="bg-graylight text-slate-500 uppercase"><tr><th class="px-3 py-2.5">Nama</th><th class="px-3 py-2.5">Email</th><th class="px-3 py-2.5">Peran</th><th class="px-3 py-2.5">Bidang / Unit</th><th class="px-3 py-2.5 text-right">Aksi</th></tr></thead>
+              <tbody class="divide-y divide-slate-100">${active.map((a) => '<tr><td class="px-3 py-3 font-bold text-primary">' + escapeHtml(a.name) + '</td><td class="px-3 py-3 text-slate-600">' + escapeHtml(a.email) + '</td><td class="px-3 py-3"><span class="px-2 py-0.5 rounded bg-surface text-secondary font-bold">' + escapeHtml(a.role) + '</span></td><td class="px-3 py-3 text-slate-600">' + escapeHtml(a.bidang) + '</td><td class="px-3 py-3 text-right">' + (a.role !== 'Super Admin' ? '<button onclick="handleRejectAccount(\'' + escapeHtml(a.email) + '\')" class="text-accent hover:underline font-bold">Hapus</button>' : '<span class="text-slate-400">Utama</span>') + '</td></tr>').join('')}</tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderAdminKontakTab() {
+      return `
+        <div class="grid md:grid-cols-12 gap-6">
+          <div class="md:col-span-5 bg-white rounded-2xl p-5 border border-slate-200 shadow-sm h-fit">
+            <h2 class="font-bold text-base text-primary mb-3">Tambah Kontak Darurat</h2>
+            <form onsubmit="handleAddContact(event)" class="space-y-3.5">
+              <div><label class="block text-xs font-bold text-slate-600 mb-1">Nama Instansi</label><input id="newContactName" type="text" required placeholder="Contoh: Call Center Satpol PP" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm" /></div>
+              <div><label class="block text-xs font-bold text-slate-600 mb-1">Nomor Telepon</label><input id="newContactNumber" type="text" required placeholder="Contoh: 112" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm" /></div>
+              <button type="submit" class="w-full bg-secondary hover:bg-sky-600 text-white font-bold py-2.5 rounded-xl text-sm">Simpan Kontak Baru</button>
+            </form>
+          </div>
+          <div class="md:col-span-7 bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+            <h2 class="font-bold text-base text-primary mb-3">Daftar Kontak Darurat (${state.contacts.length})</h2>
+            <div class="space-y-2.5">${state.contacts.map((c, idx) => '<div class="p-3.5 rounded-xl bg-graylight border border-slate-200 flex items-center justify-between"><div><div class="font-bold text-sm text-primary">' + escapeHtml(c.name) + '</div><div class="text-xs font-extrabold text-secondary">' + escapeHtml(c.number) + '</div></div><button onclick="handleDeleteContact(' + idx + ')" class="text-accent hover:bg-rose-50 p-2 rounded-lg"><span class="material-icons-round text-lg">delete</span></button></div>').join('')}</div>
+          </div>
+        </div>
+      `;
+    }
+async function handleSambutanPhotoSelect(event, fieldKey) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      try {
+        showLoader('Mengompresi Foto Pejabat...', 'Menyesuaikan ukuran otomatis (maks 800px)');
+        const compressed = await compressImage(file);
+        state.portalConfig[fieldKey] = compressed;
+        hideLoader();
+        showToast('Foto siap disimpan. Klik Simpan Perubahan Sambutan.', 'info');
+        render();
+      } catch (err) {
+        hideLoader();
+        showToast(err.message, 'error');
+      }
+    }
+
+    async function handleSavePortalConfig(e) {
+      e.preventDefault();
+      const updated = {
+        showWalikota: document.getElementById('cfgShowWalikota').checked,
+        walikotaName: document.getElementById('cfgWalikotaName').value.trim(),
+        walikotaTitle: document.getElementById('cfgWalikotaTitle').value.trim(),
+        walikotaPhoto: state.portalConfig.walikotaPhoto || '',
+        showWakil: document.getElementById('cfgShowWakil').checked,
+        wakilName: document.getElementById('cfgWakilName').value.trim(),
+        wakilTitle: document.getElementById('cfgWakilTitle').value.trim(),
+        wakilPhoto: state.portalConfig.wakilPhoto || '',
+        walikotaQuote: document.getElementById('cfgWalikotaQuote').value.trim(),
+        showKasat: document.getElementById('cfgShowKasat').checked,
+        kasatName: document.getElementById('cfgKasatName').value.trim(),
+        kasatTitle: document.getElementById('cfgKasatTitle').value.trim(),
+        kasatQuote: document.getElementById('cfgKasatQuote').value.trim(),
+        kasatPhoto: state.portalConfig.kasatPhoto || ''
+      };
+
+      showLoader('Menyimpan Sambutan Pimpinan...', 'Menyimpan teks ke Spreadsheet & foto ke Google Drive');
+      try {
+        const res = await callServer('savePortalConfig', updated);
+        if (!res || !res.success) throw new Error(res ? res.message : 'Gagal menyimpan pengaturan.');
+        state.portalConfig = res.data || updated;
+        showToast(res.message || 'Sambutan pimpinan berhasil diperbarui!', 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        hideLoader();
+        render();
+      }
+    }
+
+    function renderAdminSambutanTab() {
+      const pc = state.portalConfig;
+      return `
+        <form onsubmit="handleSavePortalConfig(event)" class="space-y-6">
+          <div class="grid lg:grid-cols-3 gap-6">
+            <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
+              <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                <h2 class="font-bold text-base text-primary">Wali Kota</h2>
+                <label class="inline-flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer">
+                  <input id="cfgShowWalikota" type="checkbox" ${pc.showWalikota ? 'checked' : ''} class="w-4 h-4 accent-secondary" /> Tampilkan
+                </label>
+              </div>
+              <div class="flex items-center gap-4">
+                <div class="relative w-20 h-24 rounded-xl overflow-hidden bg-slate-100 border border-slate-200 shrink-0 flex items-center justify-center">
+                  <span class="material-icons-round text-3xl text-slate-400 absolute">person</span>
+                  ${pc.walikotaPhoto ? '<img src="' + escapeHtml(pc.walikotaPhoto) + '" class="w-full h-full object-cover object-top relative z-10" onerror="this.remove()" />' : ''}
+                </div>
+                <label class="bg-surface hover:bg-sky-100 text-secondary border border-sky-200 text-xs font-bold px-3 py-2 rounded-xl cursor-pointer inline-flex items-center gap-1.5">
+                  <span class="material-icons-round text-sm">upload</span> Unggah Foto
+                  <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onchange="handleSambutanPhotoSelect(event, 'walikotaPhoto')" class="hidden" />
+                </label>
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1">Nama Wali Kota</label>
+                <input id="cfgWalikotaName" type="text" value="${escapeHtml(pc.walikotaName)}" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1">Jabatan</label>
+                <input id="cfgWalikotaTitle" type="text" value="${escapeHtml(pc.walikotaTitle)}" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
+              </div>
+            </div>
+
+            <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
+              <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                <h2 class="font-bold text-base text-primary">Wakil Wali Kota</h2>
+                <label class="inline-flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer">
+                  <input id="cfgShowWakil" type="checkbox" ${pc.showWakil ? 'checked' : ''} class="w-4 h-4 accent-secondary" /> Tampilkan
+                </label>
+              </div>
+              <div class="flex items-center gap-4">
+                <div class="relative w-20 h-24 rounded-xl overflow-hidden bg-slate-100 border border-slate-200 shrink-0 flex items-center justify-center">
+                  <span class="material-icons-round text-3xl text-slate-400 absolute">person</span>
+                  ${pc.wakilPhoto ? '<img src="' + escapeHtml(pc.wakilPhoto) + '" class="w-full h-full object-cover object-top relative z-10" onerror="this.remove()" />' : ''}
+                </div>
+                <label class="bg-surface hover:bg-sky-100 text-secondary border border-sky-200 text-xs font-bold px-3 py-2 rounded-xl cursor-pointer inline-flex items-center gap-1.5">
+                  <span class="material-icons-round text-sm">upload</span> Unggah Foto
+                  <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onchange="handleSambutanPhotoSelect(event, 'wakilPhoto')" class="hidden" />
+                </label>
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1">Nama Wakil Wali Kota</label>
+                <input id="cfgWakilName" type="text" value="${escapeHtml(pc.wakilName)}" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1">Jabatan</label>
+                <input id="cfgWakilTitle" type="text" value="${escapeHtml(pc.wakilTitle)}" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
+              </div>
+            </div>
+
+            <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
+              <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                <h2 class="font-bold text-base text-primary">Kasat Pol PP</h2>
+                <label class="inline-flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer">
+                  <input id="cfgShowKasat" type="checkbox" ${pc.showKasat ? 'checked' : ''} class="w-4 h-4 accent-secondary" /> Tampilkan
+                </label>
+              </div>
+              <div class="flex items-center gap-4">
+                <div class="relative w-20 h-24 rounded-xl overflow-hidden bg-slate-100 border border-slate-200 shrink-0 flex items-center justify-center">
+                  <span class="material-icons-round text-3xl text-slate-400 absolute">person</span>
+                  ${pc.kasatPhoto ? '<img src="' + escapeHtml(pc.kasatPhoto) + '" class="w-full h-full object-cover object-top relative z-10" onerror="this.remove()" />' : ''}
+                </div>
+                <label class="bg-surface hover:bg-sky-100 text-secondary border border-sky-200 text-xs font-bold px-3 py-2 rounded-xl cursor-pointer inline-flex items-center gap-1.5">
+                  <span class="material-icons-round text-sm">upload</span> Unggah Foto
+                  <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onchange="handleSambutanPhotoSelect(event, 'kasatPhoto')" class="hidden" />
+                </label>
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1">Nama Kasat Pol PP</label>
+                <input id="cfgKasatName" type="text" value="${escapeHtml(pc.kasatName)}" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1">Jabatan</label>
+                <input id="cfgKasatTitle" type="text" value="${escapeHtml(pc.kasatTitle)}" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
+              </div>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-6">
+            <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+              <label class="block text-xs font-bold text-slate-600 mb-2">Teks Sambutan Wali Kota & Wakil Wali Kota</label>
+              <textarea id="cfgWalikotaQuote" rows="4" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm">${escapeHtml(pc.walikotaQuote)}</textarea>
+            </div>
+            <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+              <label class="block text-xs font-bold text-slate-600 mb-2">Teks Arahan Kasat Pol PP</label>
+              <textarea id="cfgKasatQuote" rows="4" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm">${escapeHtml(pc.kasatQuote)}</textarea>
+            </div>
+          </div>
+
+          <div class="flex justify-end">
+            <button type="submit" class="bg-secondary hover:bg-sky-600 text-white font-bold px-6 py-3 rounded-xl text-sm inline-flex items-center gap-2 shadow">
+              <span class="material-icons-round text-base">save</span> Simpan Perubahan Sambutan
+            </button>
+          </div>
+        </form>
+      `;
+    }
+
+    function renderAdminSambutanTab() {
+      const pc = state.portalConfig;
+      return `
+        <form onsubmit="handleSavePortalConfig(event)" class="space-y-6">
+          <div class="grid md:grid-cols-2 gap-6">
+            <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
+              <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                <h2 class="font-bold text-base text-primary">Sambutan Wali Kota</h2>
+                <label class="inline-flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer">
+                  <input id="cfgShowWalikota" type="checkbox" ${pc.showWalikota ? 'checked' : ''} class="w-4 h-4 accent-secondary" /> Tampilkan
+                </label>
+              </div>
+              <div class="flex items-center gap-4">
+                <div class="w-20 h-24 rounded-xl overflow-hidden bg-slate-100 border border-slate-200 shrink-0 flex items-center justify-center">
+                  ${pc.walikotaPhoto ? '<img src="' + escapeHtml(pc.walikotaPhoto) + '" class="w-full h-full object-cover object-top" />' : '<span class="material-icons-round text-3xl text-slate-400">person</span>'}
+                </div>
+                <label class="bg-surface hover:bg-sky-100 text-secondary border border-sky-200 text-xs font-bold px-3.5 py-2 rounded-xl cursor-pointer inline-flex items-center gap-1.5">
+                  <span class="material-icons-round text-sm">upload</span> Unggah Foto Wali Kota
+                  <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onchange="handleSambutanPhotoSelect(event, 'walikotaPhoto')" class="hidden" />
+                </label>
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1">Nama Wali Kota</label>
+                <input id="cfgWalikotaName" type="text" value="${escapeHtml(pc.walikotaName)}" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1">Jabatan</label>
+                <input id="cfgWalikotaTitle" type="text" value="${escapeHtml(pc.walikotaTitle)}" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1">Teks Sambutan</label>
+                <textarea id="cfgWalikotaQuote" rows="4" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm">${escapeHtml(pc.walikotaQuote)}</textarea>
+              </div>
+            </div>
+
+            <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
+              <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                <h2 class="font-bold text-base text-primary">Arahan Kasat Pol PP</h2>
+                <label class="inline-flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer">
+                  <input id="cfgShowKasat" type="checkbox" ${pc.showKasat ? 'checked' : ''} class="w-4 h-4 accent-secondary" /> Tampilkan
+                </label>
+              </div>
+              <div class="flex items-center gap-4">
+                <div class="w-20 h-24 rounded-xl overflow-hidden bg-slate-100 border border-slate-200 shrink-0 flex items-center justify-center">
+                  ${pc.kasatPhoto ? '<img src="' + escapeHtml(pc.kasatPhoto) + '" class="w-full h-full object-cover object-top" />' : '<span class="material-icons-round text-3xl text-slate-400">person</span>'}
+                </div>
+                <label class="bg-surface hover:bg-sky-100 text-secondary border border-sky-200 text-xs font-bold px-3.5 py-2 rounded-xl cursor-pointer inline-flex items-center gap-1.5">
+                  <span class="material-icons-round text-sm">upload</span> Unggah Foto Kasat Pol PP
+                  <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onchange="handleSambutanPhotoSelect(event, 'kasatPhoto')" class="hidden" />
+                </label>
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1">Nama Kasat Pol PP</label>
+                <input id="cfgKasatName" type="text" value="${escapeHtml(pc.kasatName)}" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1">Jabatan</label>
+                <input id="cfgKasatTitle" type="text" value="${escapeHtml(pc.kasatTitle)}" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1">Teks Arahan</label>
+                <textarea id="cfgKasatQuote" rows="4" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm">${escapeHtml(pc.kasatQuote)}</textarea>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex justify-end">
+            <button type="submit" class="bg-secondary hover:bg-sky-600 text-white font-bold px-6 py-3 rounded-xl text-sm inline-flex items-center gap-2 shadow">
+              <span class="material-icons-round text-base">save</span> Simpan Perubahan Sambutan
+            </button>
+          </div>
+        </form>
+      `;
+    }
+    function renderAdminEksporTab() {
+      return `
+        <div class="grid md:grid-cols-2 gap-6">
+          <div class="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-4">
+            <div class="flex items-center gap-3"><div class="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center"><span class="material-icons-round text-2xl">table_view</span></div><div><h2 class="font-bold text-base text-primary">Ekspor CSV / Excel</h2><p class="text-xs text-slate-500">Termasuk Nama Pelapor, No. WA & Daftar Petugas</p></div></div>
+            <button onclick="exportComplaintsCSV(false)" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl text-sm flex items-center justify-center gap-2 transition"><span class="material-icons-round text-base">download</span> Unduh Seluruh Laporan (CSV/Excel)</button>
+            <div class="pt-4 border-t border-slate-200 space-y-3">
+              <div class="text-xs font-bold text-slate-600">Ekspor Rentang Tanggal:</div>
+              <div class="grid grid-cols-2 gap-3">
+                <div><label class="block text-[11px] text-slate-500 mb-1">Dari Tanggal</label><input id="exportStartDate" type="date" value="${state.exportStartDate}" onchange="state.exportStartDate=this.value" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" /></div>
+                <div><label class="block text-[11px] text-slate-500 mb-1">Sampai Tanggal</label><input id="exportEndDate" type="date" value="${state.exportEndDate}" onchange="state.exportEndDate=this.value" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" /></div>
+              </div>
+              <button onclick="exportComplaintsCSV(true)" class="w-full bg-primary hover:bg-slate-800 text-white font-bold py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 transition"><span class="material-icons-round text-sm">date_range</span> Unduh Sesuai Tanggal</button>
+            </div>
+          </div>
+          <div class="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-4">
+            <div class="flex items-center gap-3"><div class="w-11 h-11 rounded-xl bg-surface text-secondary flex items-center justify-center"><span class="material-icons-round text-2xl">picture_as_pdf</span></div><div><h2 class="font-bold text-base text-primary">Cetak Rekap & Berita Acara PDF</h2><p class="text-xs text-slate-500">Cetak daftar aduan atau unduh BAP resmi per tiket</p></div></div>
+            <p class="text-xs text-slate-600 leading-relaxed">Untuk mengunduh <b>Berita Acara Penindakan (PDF)</b> lengkap dengan tabel petugas dan tanda tangan Petugas Pertama, buka tombol <b>Detail</b> pada tiket lalu klik <b>Unduh Berita Acara (PDF)</b>.</p>
+            <button onclick="setAdminTab('ADUAN'); setTimeout(() => window.print(), 300);" class="w-full bg-secondary hover:bg-sky-600 text-white font-bold py-3 rounded-xl text-sm flex items-center justify-center gap-2 transition"><span class="material-icons-round text-base">print</span> Cetak Rekap Aduan</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderModal() {
+      const container = document.getElementById('modalRoot');
+      if (!container) return;
+      if (!state.activeModal) { container.innerHTML = ''; return; }
+      if (state.activeModal === 'DETAIL') container.innerHTML = renderDetailModalHtml();
+      else if (state.activeModal === 'DISPOSISI') container.innerHTML = renderDisposisiModalHtml();
+      else if (state.activeModal === 'PETUGAS') container.innerHTML = renderPetugasModalHtml();
+      else if (state.activeModal === 'SELESAI') container.innerHTML = renderSelesaiModalHtml();
+      else if (state.activeModal === 'WA_NOTIFY') container.innerHTML = renderWaNotifyModalHtml();
+      else if (state.activeModal === 'CONFIRM' && state.confirmModal) {
+        const cm = state.confirmModal;
+        container.innerHTML = '<div class="fixed inset-0 z-[90] bg-dark/70 backdrop-blur-sm flex items-center justify-center p-4"><div class="bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden animate-fade-up"><div class="bg-primary text-white px-6 py-4 flex items-center justify-between"><h2 class="font-bold text-base">' + escapeHtml(cm.title) + '</h2><button onclick="closeModal()" class="text-slate-300 hover:text-white"><span class="material-icons-round">close</span></button></div><div class="p-6 space-y-5"><p class="text-sm text-slate-600 leading-relaxed">' + escapeHtml(cm.message) + '</p><div class="flex justify-end gap-2"><button onclick="closeModal()" class="px-4 py-2.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold">Batal</button><button onclick="executeConfirmModal()" class="px-5 py-2.5 rounded-xl text-xs font-bold ' + cm.confirmColorClass + '">' + escapeHtml(cm.confirmLabel) + '</button></div></div></div></div>';
+      } else if (state.activeModal === 'LIGHTBOX') {
+        container.innerHTML = '<div onclick="closeModal()" class="fixed inset-0 z-[95] bg-dark/90 backdrop-blur-sm flex items-center justify-center p-4 cursor-zoom-out"><img src="' + escapeHtml(state.lightboxUrl) + '" class="max-w-full max-h-[90vh] rounded-2xl shadow-2xl border border-white/20" /></div>';
+      }
+    }
+
+    function renderPetugasModalHtml() {
+      const t = state.complaints.find((c) => c.id === state.activeTicketId);
+      if (!t) return '';
+      const isTindak = state.petugasFormMode === 'TINDAKLANJUTI';
+      return `
+        <div class="fixed inset-0 z-50 bg-dark/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div class="bg-white w-full max-w-2xl rounded-3xl shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col animate-fade-up">
+            <div class="bg-amber-600 text-white px-6 py-4 flex items-center justify-between shrink-0">
+              <div>
+                <h2 class="font-bold text-base">${isTindak ? 'Tindaklanjuti & Tugaskan Petugas' : 'Kelola Petugas Lapangan'} — ${escapeHtml(t.id)}</h2>
+                <p class="text-[11px] text-amber-100 mt-0.5">Petugas urutan #1 (paling awal dimasukkan) otomatis menandatangani Berita Acara.</p>
+              </div>
+              <button onclick="closeModal()" class="text-amber-100 hover:text-white"><span class="material-icons-round">close</span></button>
+            </div>
+            <form onsubmit="submitPetugasModal(event)" class="p-6 space-y-4 overflow-y-auto custom-scroll flex-1">
+              <div class="space-y-3">
+                ${state.petugasFormRows.map((row, idx) => `
+                  <div class="p-4 rounded-2xl border ${idx === 0 ? 'border-amber-300 bg-amber-50/70' : 'border-slate-200 bg-graylight'} space-y-2.5">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-xs font-extrabold ${idx === 0 ? 'text-amber-900' : 'text-primary'}">Petugas #${idx + 1} ${idx === 0 ? '<span class="ml-1 px-2 py-0.5 rounded-full bg-amber-600 text-white text-[10px]">Penandatangan Berita Acara</span>' : ''}</span>
+                      ${state.petugasFormRows.length > 1 ? '<button type="button" onclick="removePetugasRow(' + idx + ')" class="text-xs text-accent hover:underline font-bold">Hapus</button>' : ''}
+                    </div>
+                    <div class="grid sm:grid-cols-3 gap-2.5">
+                      <div><label class="block text-[11px] font-bold text-slate-600 mb-1">Nama Lengkap *</label><input id="ptgName_${idx}" type="text" required value="${escapeHtml(row.name)}" placeholder="Nama petugas..." class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs" /></div>
+                      <div><label class="block text-[11px] font-bold text-slate-600 mb-1">NIP / NRP (Opsional)</label><input id="ptgNip_${idx}" type="text" value="${escapeHtml(row.nip)}" placeholder="NIP / NRP..." class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs" /></div>
+                      <div><label class="block text-[11px] font-bold text-slate-600 mb-1">Jabatan / Peran</label><input id="ptgJab_${idx}" type="text" value="${escapeHtml(row.jabatan)}" placeholder="Ketua Tim / Anggota..." class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs" /></div>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+              <button type="button" onclick="addPetugasRow()" class="w-full border-2 border-dashed border-amber-300 hover:bg-amber-50 text-amber-800 font-bold py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 transition"><span class="material-icons-round text-base">person_add</span> + Tambah Petugas Lainnya</button>
+              ${isTindak ? '<div><label class="block text-xs font-bold text-slate-600 mb-1">Catatan Penugasan (Opsional):</label><textarea id="petugasNoteInput" rows="2" placeholder="Arahan untuk tim lapangan..." class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs">' + escapeHtml(state.petugasFormNote) + '</textarea></div>' : ''}
+              <div class="flex justify-end gap-2 pt-2 border-t border-slate-200">
+                <button type="button" onclick="closeModal()" class="px-4 py-2.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold">Batal</button>
+                <button type="submit" class="px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold">${isTindak ? 'Simpan Petugas & Tindaklanjuti' : 'Simpan Daftar Petugas'}</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderDetailModalHtml() {
+      const t = state.complaints.find((c) => c.id === state.activeTicketId);
+      if (!t) return '';
+      const user = state.currentUser;
+      const isTopAdmin = user && (user.role === 'Super Admin' || user.role === 'Admin Teknis');
+      const canModify = user && (isTopAdmin || user.role === 'Admin Bidang');
+      const hasCoords = t.lat !== null && t.lng !== null && !isNaN(t.lat) && !isNaN(t.lng);
+      const osmEmbed = hasCoords ? 'https://www.openstreetmap.org/export/embed.html?bbox=' + (t.lng - 0.005) + '%2C' + (t.lat - 0.004) + '%2C' + (t.lng + 0.005) + '%2C' + (t.lat + 0.004) + '&layer=mapnik&marker=' + t.lat + '%2C' + t.lng : '';
+      const gmapsBase = 'https:' + '/' + '/www.google.com/maps/';
+      const gmapsRoute = hasCoords
+        ? gmapsBase + 'dir/?api=1&destination=' + t.lat + ',' + t.lng
+        : gmapsBase + 'search/?api=1&query=' + encodeURIComponent(t.location || '');
+      const waQuick = buildWhatsAppVerificationUrl(t);
+      const petugasList = Array.isArray(t.petugas) ? t.petugas : [];
+
+      return `
+        <div class="fixed inset-0 z-50 bg-dark/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
+          <div class="bg-white w-full max-w-4xl rounded-3xl shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col animate-fade-up">
+            <div class="bg-primary text-white px-6 py-4 flex items-center justify-between gap-3 shrink-0">
+              <div><div class="flex items-center gap-2"><h2 class="font-extrabold text-base sm:text-lg">${escapeHtml(t.id)}</h2><span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${getStatusBadgeClass(t.status)}">${escapeHtml(t.status)}</span></div><p class="text-xs text-sky-300 mt-0.5">${escapeHtml(t.category)} • ${escapeHtml(t.timestamp)}</p></div>
+              <button onclick="closeModal()" class="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center"><span class="material-icons-round">close</span></button>
+            </div>
+            <div class="p-6 overflow-y-auto custom-scroll space-y-6 flex-1">
+              <div class="grid sm:grid-cols-3 gap-3">
+                <div class="p-3.5 rounded-xl bg-graylight border border-slate-200"><div class="text-[11px] font-bold text-slate-500 uppercase">Nama Pelapor</div><div class="font-bold text-sm text-primary mt-0.5">${escapeHtml(t.pelaporName || 'Pelapor')}</div></div>
+                <div class="p-3.5 rounded-xl bg-graylight border border-slate-200"><div class="text-[11px] font-bold text-slate-500 uppercase">Nomor WA Pelapor</div><div class="font-bold text-sm text-primary mt-0.5 flex items-center justify-between"><span>${escapeHtml(t.phone || '-')}</span>${waQuick.url ? '<a href="' + waQuick.url + '" target="_blank" rel="noopener noreferrer" class="text-xs text-emerald-600 hover:underline font-bold">Chat WA</a>' : ''}</div></div>
+                <div class="p-3.5 rounded-xl bg-surface border border-sky-200"><div class="text-[11px] font-bold text-slate-500 uppercase">Disposisi Bidang</div><div class="font-bold text-xs text-primary mt-1">${Array.isArray(t.disposisi) && t.disposisi.length > 0 ? escapeHtml(t.disposisi.join(', ')) : 'Belum didisposisikan'}</div></div>
+              </div>
+              <div class="p-4 rounded-2xl bg-amber-50/70 border border-amber-200 space-y-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <h3 class="text-xs font-bold text-amber-900 uppercase flex items-center gap-1.5"><span class="material-icons-round text-base text-amber-600">badge</span> Petugas Lapangan Ditugaskan (${petugasList.length})</h3>
+                  <div class="flex flex-wrap gap-2">
+                    ${canModify ? '<button onclick="openPetugasModal(\'' + escapeHtml(t.id) + '\', \'UPDATE_PETUGAS\')" class="inline-flex items-center gap-1 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold px-3 py-1.5 rounded-lg"><span class="material-icons-round text-sm">group_add</span> Kelola Petugas</button>' : ''}
+                    <button onclick="generateBeritaAcaraPDF('${escapeHtml(t.id)}')" class="inline-flex items-center gap-1 bg-primary hover:bg-slate-800 text-white text-xs font-bold px-3 py-1.5 rounded-lg"><span class="material-icons-round text-sm">picture_as_pdf</span> Unduh Berita Acara (PDF)</button>
+                  </div>
+                </div>
+                ${petugasList.length > 0 ? '<div class="grid sm:grid-cols-2 gap-2">' + petugasList.map((p, idx) => '<div class="p-2.5 rounded-xl bg-white border ' + (idx === 0 ? 'border-amber-400' : 'border-slate-200') + ' text-xs"><div class="font-bold text-primary flex items-center justify-between gap-1"><span>' + (idx + 1) + '. ' + escapeHtml(p.name) + '</span>' + (idx === 0 ? '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-extrabold">TTD BAP</span>' : '') + '</div><div class="text-[11px] text-slate-500 mt-0.5">' + escapeHtml(p.jabatan || 'Petugas Lapangan') + (p.nip ? ' • NIP/NRP: ' + escapeHtml(p.nip) : '') + '</div></div>').join('') + '</div>' : '<p class="text-xs text-amber-800">Belum ada nama petugas yang ditugaskan. Admin Bidang dapat menginput saat klik Tindaklanjuti atau Kelola Petugas.</p>'}
+              </div>
+              <div><h3 class="text-xs font-bold text-slate-500 uppercase mb-1.5">Transkrip Laporan Masyarakat</h3><div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-sm text-slate-800 whitespace-pre-line leading-relaxed">${escapeHtml(t.transcript)}</div></div>
+              <div>
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-2"><h3 class="text-xs font-bold text-slate-500 uppercase">Lokasi & Peta Koordinat</h3><a href="${gmapsRoute}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 bg-secondary hover:bg-sky-600 text-white text-xs font-bold px-3 py-1.5 rounded-lg"><span class="material-icons-round text-sm">directions</span> Rute Google Maps</a></div>
+                <p class="text-xs text-slate-700 mb-2">${escapeHtml(t.location)} ${hasCoords ? '<b>(' + t.lat + ', ' + t.lng + ')</b>' : ''}</p>
+                ${hasCoords ? '<iframe src="' + osmEmbed + '" class="w-full h-56 rounded-2xl border border-slate-200" loading="lazy"></iframe>' : '<div class="p-4 rounded-xl bg-slate-100 text-xs text-slate-500 text-center">Koordinat GPS tidak dilampirkan.</div>'}
+              </div>
+              <div>
+                <h3 class="text-xs font-bold text-slate-500 uppercase mb-2.5">Dokumentasi Foto Lapangan</h3>
+                <div class="grid sm:grid-cols-2 gap-4">
+                  <div class="border border-slate-200 rounded-2xl p-3.5 bg-graylight space-y-2.5">
+                    <div class="flex items-center justify-between"><span class="text-xs font-extrabold text-primary">FOTO SEBELUM</span>${canModify ? '<label class="text-[11px] font-bold text-secondary hover:underline cursor-pointer inline-flex items-center gap-1"><span class="material-icons-round text-sm">upload</span> Unggah/Ubah<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onchange="handleDetailPhotoUpdate(event, \'' + escapeHtml(t.id) + '\', \'BEFORE\')" class="hidden" /></label>' : ''}</div>
+                    ${t.beforeImg ? '<img src="' + escapeHtml(t.beforeImg) + '" onclick="openLightbox(\'' + escapeHtml(t.beforeImg) + '\')" class="w-full h-48 object-cover rounded-xl border border-slate-200 cursor-zoom-in" />' : '<div class="w-full h-48 rounded-xl bg-slate-200/70 flex flex-col items-center justify-center text-slate-400 text-xs"><span class="material-icons-round text-3xl mb-1">image_not_supported</span> Belum ada foto</div>'}
+                  </div>
+                  <div class="border border-slate-200 rounded-2xl p-3.5 bg-graylight space-y-2.5">
+                    <div class="flex items-center justify-between"><span class="text-xs font-extrabold text-emerald-700">FOTO SESUDAH</span>${canModify ? '<label class="text-[11px] font-bold text-secondary hover:underline cursor-pointer inline-flex items-center gap-1"><span class="material-icons-round text-sm">upload</span> Unggah/Ubah<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onchange="handleDetailPhotoUpdate(event, \'' + escapeHtml(t.id) + '\', \'AFTER\')" class="hidden" /></label>' : ''}</div>
+                    ${t.afterImg ? '<img src="' + escapeHtml(t.afterImg) + '" onclick="openLightbox(\'' + escapeHtml(t.afterImg) + '\')" class="w-full h-48 object-cover rounded-xl border border-slate-200 cursor-zoom-in" />' : '<div class="w-full h-48 rounded-xl bg-slate-200/70 flex flex-col items-center justify-center text-slate-400 text-xs"><span class="material-icons-round text-3xl mb-1">photo_camera</span> Belum ada foto</div>'}
+                  </div>
+                </div>
+              </div>
+              <div class="border border-slate-200 rounded-2xl p-4 bg-white space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <h3 class="text-xs font-bold text-primary uppercase flex items-center gap-1.5"><span class="material-icons-round text-secondary text-base">folder_special</span> Bank Data & Dokumen BAP (${Array.isArray(t.bankData) ? t.bankData.length : 0})</h3>
+                  ${canModify ? '<label class="inline-flex items-center gap-1.5 bg-primary hover:bg-slate-800 text-white text-xs font-bold px-3 py-1.5 rounded-lg cursor-pointer"><span class="material-icons-round text-sm">upload_file</span> Unggah Dokumen<input type="file" onchange="handleBankDataUpload(event, \'' + escapeHtml(t.id) + '\')" class="hidden" /></label>' : ''}
+                </div>
+                ${Array.isArray(t.bankData) && t.bankData.length > 0 ? '<div class="divide-y divide-slate-100">' + t.bankData.map((doc) => '<div class="py-2.5 flex items-center justify-between gap-3 text-xs"><div class="flex items-center gap-2.5 min-w-0"><span class="material-icons-round text-secondary">description</span><div class="truncate"><div class="font-bold text-primary truncate">' + escapeHtml(doc.name) + '</div><div class="text-[11px] text-slate-400">' + escapeHtml(doc.date) + '</div></div></div><a href="' + escapeHtml(doc.url) + '" target="_blank" rel="noopener noreferrer" class="shrink-0 bg-surface text-secondary font-bold px-3 py-1.5 rounded-lg">Buka File</a></div>').join('') + '</div>' : '<p class="text-xs text-slate-400">Belum ada dokumen BAP diunggah.</p>'}
+              </div>
+              <div>
+                <h3 class="text-xs font-bold text-slate-500 uppercase mb-3">Linimasa Riwayat Penanganan</h3>
+                <div class="space-y-3 border-l-2 border-sky-200 pl-4 ml-1.5">${(t.history || []).map((h) => '<div class="relative"><span class="w-2.5 h-2.5 rounded-full bg-secondary absolute -left-[21px] top-1.5"></span><div class="text-xs font-bold text-primary">' + escapeHtml(h.status) + ' <span class="font-normal text-slate-500">oleh ' + escapeHtml(h.actor || '-') + '</span> <span class="font-normal text-slate-400">• ' + escapeHtml(h.time) + '</span></div><div class="text-xs text-slate-600 mt-0.5">' + escapeHtml(h.note) + '</div></div>').join('')}</div>
+              </div>
+            </div>
+            <div class="px-6 py-3.5 bg-graylight border-t border-slate-200 flex flex-wrap justify-between items-center gap-2 shrink-0">
+              <div class="flex flex-wrap gap-2">
+                ${isTopAdmin ? '<button onclick="openDisposisiModal(\'' + escapeHtml(t.id) + '\')" class="bg-secondary hover:bg-sky-600 text-white text-xs font-bold px-3.5 py-2 rounded-xl">Disposisi</button>' : ''}
+                ${isTopAdmin && t.status === 'Menunggu Verifikasi' ? '<button onclick="handleVerifikasiAkhir(\'' + escapeHtml(t.id) + '\')" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl">Verifikasi Akhir & WA</button>' : ''}
+              </div>
+              <button onclick="closeModal()" class="bg-slate-200 hover:bg-slate-300 text-primary text-xs font-bold px-4 py-2 rounded-xl">Tutup</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderDisposisiModalHtml() {
+      const t = state.complaints.find((c) => c.id === state.activeTicketId);
+      if (!t) return '';
+      const existing = Array.isArray(t.disposisi) ? t.disposisi : [];
+      return '<div class="fixed inset-0 z-50 bg-dark/70 backdrop-blur-sm flex items-center justify-center p-4"><div class="bg-white w-full max-w-lg rounded-3xl shadow-2xl overflow-hidden animate-fade-up"><div class="bg-primary text-white px-6 py-4 flex items-center justify-between"><h2 class="font-bold text-base">Disposisi Tiket ' + escapeHtml(t.id) + '</h2><button onclick="closeModal()" class="text-slate-300 hover:text-white"><span class="material-icons-round">close</span></button></div><form onsubmit="submitDisposisi(event)" class="p-6 space-y-4"><div class="space-y-2">' + BIDANG_LIST.map((b) => '<label class="flex items-center gap-3 p-3 rounded-xl border border-slate-200 hover:bg-surface cursor-pointer"><input type="checkbox" name="disposisiBidang" value="' + escapeHtml(b) + '" ' + (existing.includes(b) ? 'checked' : '') + ' class="w-4 h-4 accent-secondary" /><span class="text-sm font-semibold text-primary">' + escapeHtml(b) + '</span></label>').join('') + '</div><div><label class="block text-xs font-bold text-slate-600 mb-1">Catatan Disposisi (Opsional):</label><textarea id="disposisiNote" rows="2" placeholder="Arahan singkat..." class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"></textarea></div><div class="flex justify-end gap-2"><button type="button" onclick="closeModal()" class="px-4 py-2.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold">Batal</button><button type="submit" class="px-5 py-2.5 rounded-xl bg-secondary hover:bg-sky-600 text-white text-xs font-bold">Kirim Disposisi</button></div></form></div></div>';
+    }
+
+    function renderSelesaiModalHtml() {
+      const t = state.complaints.find((c) => c.id === state.activeTicketId);
+      if (!t) return '';
+      const previewImg = window._tempAfterImg || t.afterImg || '';
+      return '<div class="fixed inset-0 z-50 bg-dark/70 backdrop-blur-sm flex items-center justify-center p-4"><div class="bg-white w-full max-w-lg rounded-3xl shadow-2xl overflow-hidden animate-fade-up"><div class="bg-purple-700 text-white px-6 py-4 flex items-center justify-between"><h2 class="font-bold text-base">Ajukan Selesai — ' + escapeHtml(t.id) + '</h2><button onclick="closeModal()" class="text-purple-200 hover:text-white"><span class="material-icons-round">close</span></button></div><form onsubmit="submitAjukanSelesai(event)" class="p-6 space-y-4"><div><label class="block text-xs font-bold text-slate-600 mb-2">Foto Bukti Penyelesaian / SESUDAH (Kompresi Otomatis):</label><label class="flex flex-col items-center justify-center border-2 border-dashed border-purple-300 bg-purple-50/50 hover:bg-purple-50 rounded-2xl p-4 cursor-pointer transition"><span class="material-icons-round text-3xl text-purple-600 mb-1">add_a_photo</span><span class="text-xs font-bold text-purple-900">Pilih / Jepret Foto Bukti</span><input type="file" accept="image/jpeg,image/png,image/webp,image/gif" capture="environment" onchange="handleSelesaiPhotoSelect(event)" class="hidden" /></label>' + (previewImg ? '<div class="mt-3 flex items-center gap-3 p-2.5 rounded-xl bg-emerald-50 border border-emerald-200"><img src="' + escapeHtml(previewImg) + '" class="w-16 h-16 object-cover rounded-lg" /><div class="text-xs text-emerald-800 font-semibold">Foto siap dikirim<br/><span class="font-normal text-[11px]">' + escapeHtml(window._tempAfterImgInfo || 'Foto tersimpan') + '</span></div></div>' : '') + '</div><div><label class="block text-xs font-bold text-slate-600 mb-1">Catatan Hasil Penindakan:</label><textarea id="selesaiNote" rows="2" placeholder="Jelaskan hasil penertiban..." class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"></textarea></div><div class="flex justify-end gap-2"><button type="button" onclick="closeModal()" class="px-4 py-2.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold">Batal</button><button type="submit" class="px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold">Ajukan ke Verifikator</button></div></form></div></div>';
+    }
+
+    function renderWaNotifyModalHtml() {
+      const d = state.waNotifyData;
+      if (!d) return '';
+      return '<div class="fixed inset-0 z-50 bg-dark/70 backdrop-blur-sm flex items-center justify-center p-4"><div class="bg-white w-full max-w-lg rounded-3xl shadow-2xl overflow-hidden animate-fade-up"><div class="bg-emerald-600 text-white px-6 py-4 flex items-center justify-between"><div class="flex items-center gap-2"><span class="material-icons-round">verified</span><h2 class="font-bold text-base">Verifikasi Selesai & Notifikasi WA</h2></div><button onclick="closeModal()" class="text-emerald-100 hover:text-white"><span class="material-icons-round">close</span></button></div><div class="p-6 space-y-4"><p class="text-xs text-slate-600">Tiket <b>' + escapeHtml(d.ticket.id) + '</b> resmi berstatus <b>SELESAI</b>. Kirim notifikasi WhatsApp ke pelapor (<b>' + escapeHtml(d.ticket.pelaporName || 'Pelapor') + '</b> — ' + escapeHtml(d.phoneStr || '-') + ').</p><div class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-slate-700 whitespace-pre-line max-h-56 overflow-y-auto">' + escapeHtml(d.msg) + '</div><div class="flex justify-end gap-2"><button onclick="closeModal()" class="px-4 py-2.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold">Tutup</button>' + (d.url ? '<a href="' + escapeHtml(d.url) + '" target="_blank" rel="noopener noreferrer" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5"><span class="material-icons-round text-sm">send</span> Buka WhatsApp</a>' : '') + '</div></div></div></div>';
+    }
+
+    // ========================================================================
+    // 10. NAVIGASI & BOOT APLIKASI (GAS-SAFE)
+    // ========================================================================
+    function navigateToPortal() { state.view = 'PORTAL'; saveAppSession(); render(); }
+    function navigateToMasyarakat(tab) { state.view = 'MASYARAKAT'; state.masyarakatTab = tab || 'BOT'; if (state.bot.messages.length === 0) resetJuaraBot(); saveAppSession(); render(); scrollChatBottom(); }
+    function setMasyarakatTab(tab) { state.masyarakatTab = tab; saveAppSession(); render(); if (tab === 'BOT') scrollChatBottom(); }
+    function navigateToAuth() { state.view = state.currentUser ? 'DASHBOARD_ADMIN' : 'AUTH_ADMIN'; state.authTab = 'LOGIN'; saveAppSession(); render(); }
+    function setAdminTab(tab) { state.adminTab = tab; saveAppSession(); render(); }
+    function setStatusFilter(f) { state.statusFilter = f; saveAppSession(); render(); }
+    function openLightbox(url) { state.lightboxUrl = url; state.activeModal = 'LIGHTBOX'; renderModal(); }
+    function copyTicketId(id) {
+      if (navigator.clipboard) navigator.clipboard.writeText(id).then(() => showToast('ID Tiket ' + id + ' disalin!', 'success'));
+      else showToast('ID Tiket: ' + id, 'info');
+    }
+
+    window.state = state;
+
+    function bootApp() {
+      if (window.__sijuaraBooted) return;
+      window.__sijuaraBooted = true;
+      try {
+        loadAppSession();
+        if (!Array.isArray(state.bot.messages) || state.bot.messages.length === 0) resetJuaraBot();
+        render();
+        syncAllData(true);
+        if (state.view === 'MASYARAKAT' && state.masyarakatTab === 'BOT') scrollChatBottom();
+      } catch (err) {
+        const root = document.getElementById('appRoot');
+        if (root) {
+          root.innerHTML = '<div style="padding:24px;font-family:sans-serif;color:#991B1B;background:#FEF2F2;border:1px solid #FECACA;margin:20px;border-radius:12px;"><b>Kesalahan saat memuat SI-JUARA POL PP:</b><br/><pre style="white-space:pre-wrap;margin-top:8px;">' + escapeHtml(err && err.stack ? err.stack : String(err)) + '</pre></div>';
+        }
+      }
+    }
+
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootApp);
+    else bootApp();
+  </script>
+</body>
+</html>
