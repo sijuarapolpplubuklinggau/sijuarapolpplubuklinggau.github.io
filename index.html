@@ -2395,10 +2395,36 @@ ${state.adminTab === 'SAMBUTAN' && isTopAdmin ? renderAdminSambutanTab() : ''}
         </div>
       `;
     }
-async function handleSambutanPhotoSelect(event, fieldKey) {
+function syncSambutanInputsToState() {
+      const getVal = (id, fallback) => {
+        const el = document.getElementById(id);
+        return el ? el.value.trim() : fallback;
+      };
+      const getChk = (id, fallback) => {
+        const el = document.getElementById(id);
+        return el ? el.checked : fallback;
+      };
+      const pc = state.portalConfig || {};
+      state.portalConfig = Object.assign({}, pc, {
+        showWalikota: getChk('cfgShowWalikota', pc.showWalikota !== false),
+        walikotaName: getVal('cfgWalikotaName', pc.walikotaName || ''),
+        walikotaTitle: getVal('cfgWalikotaTitle', pc.walikotaTitle || ''),
+        showWakil: getChk('cfgShowWakil', pc.showWakil !== false),
+        wakilName: getVal('cfgWakilName', pc.wakilName || ''),
+        wakilTitle: getVal('cfgWakilTitle', pc.wakilTitle || ''),
+        walikotaQuote: getVal('cfgWalikotaQuote', pc.walikotaQuote || ''),
+        showKasat: getChk('cfgShowKasat', pc.showKasat !== false),
+        kasatName: getVal('cfgKasatName', pc.kasatName || ''),
+        kasatTitle: getVal('cfgKasatTitle', pc.kasatTitle || ''),
+        kasatQuote: getVal('cfgKasatQuote', pc.kasatQuote || '')
+      });
+    }
+
+    async function handleSambutanPhotoSelect(event, fieldKey) {
       const file = event.target.files && event.target.files[0];
       if (!file) return;
       try {
+        syncSambutanInputsToState();
         showLoader('Mengompresi Foto Pejabat...', 'Menyesuaikan ukuran otomatis (maks 800px)');
         const compressed = await compressImage(file);
         state.portalConfig[fieldKey] = compressed;
@@ -2407,37 +2433,22 @@ async function handleSambutanPhotoSelect(event, fieldKey) {
         render();
       } catch (err) {
         hideLoader();
-        showToast(err.message, 'error');
+        showToast(err && err.message ? err.message : String(err), 'error');
       }
     }
 
     async function handleSavePortalConfig(e) {
       e.preventDefault();
-      const updated = {
-        showWalikota: document.getElementById('cfgShowWalikota').checked,
-        walikotaName: document.getElementById('cfgWalikotaName').value.trim(),
-        walikotaTitle: document.getElementById('cfgWalikotaTitle').value.trim(),
-        walikotaPhoto: state.portalConfig.walikotaPhoto || '',
-        showWakil: document.getElementById('cfgShowWakil').checked,
-        wakilName: document.getElementById('cfgWakilName').value.trim(),
-        wakilTitle: document.getElementById('cfgWakilTitle').value.trim(),
-        wakilPhoto: state.portalConfig.wakilPhoto || '',
-        walikotaQuote: document.getElementById('cfgWalikotaQuote').value.trim(),
-        showKasat: document.getElementById('cfgShowKasat').checked,
-        kasatName: document.getElementById('cfgKasatName').value.trim(),
-        kasatTitle: document.getElementById('cfgKasatTitle').value.trim(),
-        kasatQuote: document.getElementById('cfgKasatQuote').value.trim(),
-        kasatPhoto: state.portalConfig.kasatPhoto || ''
-      };
-
-      showLoader('Menyimpan Sambutan Pimpinan...', 'Menyimpan teks ke Spreadsheet & foto ke Google Drive');
       try {
+        syncSambutanInputsToState();
+        const updated = Object.assign({}, state.portalConfig);
+        showLoader('Menyimpan Sambutan Pimpinan...', 'Menyimpan teks ke Spreadsheet & foto ke Google Drive');
         const res = await callServer('savePortalConfig', updated);
         if (!res || !res.success) throw new Error(res ? res.message : 'Gagal menyimpan pengaturan.');
-        state.portalConfig = res.data || updated;
+        state.portalConfig = Object.assign({}, updated, res.data || {});
         showToast(res.message || 'Sambutan pimpinan berhasil diperbarui!', 'success');
       } catch (err) {
-        showToast(err.message, 'error');
+        showToast('Gagal menyimpan: ' + (err && err.message ? err.message : String(err)), 'error');
       } finally {
         hideLoader();
         render();
@@ -2445,7 +2456,7 @@ async function handleSambutanPhotoSelect(event, fieldKey) {
     }
 
     function renderAdminSambutanTab() {
-      const pc = state.portalConfig;
+      const pc = state.portalConfig || {};
       return `
         <form onsubmit="handleSavePortalConfig(event)" class="space-y-6">
           <div class="grid lg:grid-cols-3 gap-6">
@@ -2453,7 +2464,7 @@ async function handleSambutanPhotoSelect(event, fieldKey) {
               <div class="flex items-center justify-between border-b border-slate-100 pb-3">
                 <h2 class="font-bold text-base text-primary">Wali Kota</h2>
                 <label class="inline-flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer">
-                  <input id="cfgShowWalikota" type="checkbox" ${pc.showWalikota ? 'checked' : ''} class="w-4 h-4 accent-secondary" /> Tampilkan
+                  <input id="cfgShowWalikota" type="checkbox" ${pc.showWalikota !== false ? 'checked' : ''} class="w-4 h-4 accent-secondary" /> Tampilkan
                 </label>
               </div>
               <div class="flex items-center gap-4">
@@ -2468,11 +2479,11 @@ async function handleSambutanPhotoSelect(event, fieldKey) {
               </div>
               <div>
                 <label class="block text-xs font-bold text-slate-600 mb-1">Nama Wali Kota</label>
-                <input id="cfgWalikotaName" type="text" value="${escapeHtml(pc.walikotaName)}" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
+                <input id="cfgWalikotaName" type="text" value="${escapeHtml(pc.walikotaName || '')}" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
               </div>
               <div>
                 <label class="block text-xs font-bold text-slate-600 mb-1">Jabatan</label>
-                <input id="cfgWalikotaTitle" type="text" value="${escapeHtml(pc.walikotaTitle)}" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
+                <input id="cfgWalikotaTitle" type="text" value="${escapeHtml(pc.walikotaTitle || '')}" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
               </div>
             </div>
 
@@ -2480,7 +2491,7 @@ async function handleSambutanPhotoSelect(event, fieldKey) {
               <div class="flex items-center justify-between border-b border-slate-100 pb-3">
                 <h2 class="font-bold text-base text-primary">Wakil Wali Kota</h2>
                 <label class="inline-flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer">
-                  <input id="cfgShowWakil" type="checkbox" ${pc.showWakil ? 'checked' : ''} class="w-4 h-4 accent-secondary" /> Tampilkan
+                  <input id="cfgShowWakil" type="checkbox" ${pc.showWakil !== false ? 'checked' : ''} class="w-4 h-4 accent-secondary" /> Tampilkan
                 </label>
               </div>
               <div class="flex items-center gap-4">
@@ -2495,11 +2506,11 @@ async function handleSambutanPhotoSelect(event, fieldKey) {
               </div>
               <div>
                 <label class="block text-xs font-bold text-slate-600 mb-1">Nama Wakil Wali Kota</label>
-                <input id="cfgWakilName" type="text" value="${escapeHtml(pc.wakilName)}" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
+                <input id="cfgWakilName" type="text" value="${escapeHtml(pc.wakilName || '')}" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
               </div>
               <div>
                 <label class="block text-xs font-bold text-slate-600 mb-1">Jabatan</label>
-                <input id="cfgWakilTitle" type="text" value="${escapeHtml(pc.wakilTitle)}" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
+                <input id="cfgWakilTitle" type="text" value="${escapeHtml(pc.wakilTitle || '')}" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
               </div>
             </div>
 
@@ -2507,7 +2518,7 @@ async function handleSambutanPhotoSelect(event, fieldKey) {
               <div class="flex items-center justify-between border-b border-slate-100 pb-3">
                 <h2 class="font-bold text-base text-primary">Kasat Pol PP</h2>
                 <label class="inline-flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer">
-                  <input id="cfgShowKasat" type="checkbox" ${pc.showKasat ? 'checked' : ''} class="w-4 h-4 accent-secondary" /> Tampilkan
+                  <input id="cfgShowKasat" type="checkbox" ${pc.showKasat !== false ? 'checked' : ''} class="w-4 h-4 accent-secondary" /> Tampilkan
                 </label>
               </div>
               <div class="flex items-center gap-4">
@@ -2522,11 +2533,11 @@ async function handleSambutanPhotoSelect(event, fieldKey) {
               </div>
               <div>
                 <label class="block text-xs font-bold text-slate-600 mb-1">Nama Kasat Pol PP</label>
-                <input id="cfgKasatName" type="text" value="${escapeHtml(pc.kasatName)}" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
+                <input id="cfgKasatName" type="text" value="${escapeHtml(pc.kasatName || '')}" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
               </div>
               <div>
                 <label class="block text-xs font-bold text-slate-600 mb-1">Jabatan</label>
-                <input id="cfgKasatTitle" type="text" value="${escapeHtml(pc.kasatTitle)}" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
+                <input id="cfgKasatTitle" type="text" value="${escapeHtml(pc.kasatTitle || '')}" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
               </div>
             </div>
           </div>
@@ -2534,11 +2545,11 @@ async function handleSambutanPhotoSelect(event, fieldKey) {
           <div class="grid md:grid-cols-2 gap-6">
             <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
               <label class="block text-xs font-bold text-slate-600 mb-2">Teks Sambutan Wali Kota & Wakil Wali Kota</label>
-              <textarea id="cfgWalikotaQuote" rows="4" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm">${escapeHtml(pc.walikotaQuote)}</textarea>
+              <textarea id="cfgWalikotaQuote" rows="4" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm">${escapeHtml(pc.walikotaQuote || '')}</textarea>
             </div>
             <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
               <label class="block text-xs font-bold text-slate-600 mb-2">Teks Arahan Kasat Pol PP</label>
-              <textarea id="cfgKasatQuote" rows="4" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm">${escapeHtml(pc.kasatQuote)}</textarea>
+              <textarea id="cfgKasatQuote" rows="4" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm">${escapeHtml(pc.kasatQuote || '')}</textarea>
             </div>
           </div>
 
@@ -2551,80 +2562,6 @@ async function handleSambutanPhotoSelect(event, fieldKey) {
       `;
     }
 
-    function renderAdminSambutanTab() {
-      const pc = state.portalConfig;
-      return `
-        <form onsubmit="handleSavePortalConfig(event)" class="space-y-6">
-          <div class="grid md:grid-cols-2 gap-6">
-            <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
-              <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-                <h2 class="font-bold text-base text-primary">Sambutan Wali Kota</h2>
-                <label class="inline-flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer">
-                  <input id="cfgShowWalikota" type="checkbox" ${pc.showWalikota ? 'checked' : ''} class="w-4 h-4 accent-secondary" /> Tampilkan
-                </label>
-              </div>
-              <div class="flex items-center gap-4">
-                <div class="w-20 h-24 rounded-xl overflow-hidden bg-slate-100 border border-slate-200 shrink-0 flex items-center justify-center">
-                  ${pc.walikotaPhoto ? '<img src="' + escapeHtml(pc.walikotaPhoto) + '" class="w-full h-full object-cover object-top" />' : '<span class="material-icons-round text-3xl text-slate-400">person</span>'}
-                </div>
-                <label class="bg-surface hover:bg-sky-100 text-secondary border border-sky-200 text-xs font-bold px-3.5 py-2 rounded-xl cursor-pointer inline-flex items-center gap-1.5">
-                  <span class="material-icons-round text-sm">upload</span> Unggah Foto Wali Kota
-                  <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onchange="handleSambutanPhotoSelect(event, 'walikotaPhoto')" class="hidden" />
-                </label>
-              </div>
-              <div>
-                <label class="block text-xs font-bold text-slate-600 mb-1">Nama Wali Kota</label>
-                <input id="cfgWalikotaName" type="text" value="${escapeHtml(pc.walikotaName)}" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
-              </div>
-              <div>
-                <label class="block text-xs font-bold text-slate-600 mb-1">Jabatan</label>
-                <input id="cfgWalikotaTitle" type="text" value="${escapeHtml(pc.walikotaTitle)}" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
-              </div>
-              <div>
-                <label class="block text-xs font-bold text-slate-600 mb-1">Teks Sambutan</label>
-                <textarea id="cfgWalikotaQuote" rows="4" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm">${escapeHtml(pc.walikotaQuote)}</textarea>
-              </div>
-            </div>
-
-            <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
-              <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-                <h2 class="font-bold text-base text-primary">Arahan Kasat Pol PP</h2>
-                <label class="inline-flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer">
-                  <input id="cfgShowKasat" type="checkbox" ${pc.showKasat ? 'checked' : ''} class="w-4 h-4 accent-secondary" /> Tampilkan
-                </label>
-              </div>
-              <div class="flex items-center gap-4">
-                <div class="w-20 h-24 rounded-xl overflow-hidden bg-slate-100 border border-slate-200 shrink-0 flex items-center justify-center">
-                  ${pc.kasatPhoto ? '<img src="' + escapeHtml(pc.kasatPhoto) + '" class="w-full h-full object-cover object-top" />' : '<span class="material-icons-round text-3xl text-slate-400">person</span>'}
-                </div>
-                <label class="bg-surface hover:bg-sky-100 text-secondary border border-sky-200 text-xs font-bold px-3.5 py-2 rounded-xl cursor-pointer inline-flex items-center gap-1.5">
-                  <span class="material-icons-round text-sm">upload</span> Unggah Foto Kasat Pol PP
-                  <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onchange="handleSambutanPhotoSelect(event, 'kasatPhoto')" class="hidden" />
-                </label>
-              </div>
-              <div>
-                <label class="block text-xs font-bold text-slate-600 mb-1">Nama Kasat Pol PP</label>
-                <input id="cfgKasatName" type="text" value="${escapeHtml(pc.kasatName)}" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
-              </div>
-              <div>
-                <label class="block text-xs font-bold text-slate-600 mb-1">Jabatan</label>
-                <input id="cfgKasatTitle" type="text" value="${escapeHtml(pc.kasatTitle)}" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
-              </div>
-              <div>
-                <label class="block text-xs font-bold text-slate-600 mb-1">Teks Arahan</label>
-                <textarea id="cfgKasatQuote" rows="4" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm">${escapeHtml(pc.kasatQuote)}</textarea>
-              </div>
-            </div>
-          </div>
-
-          <div class="flex justify-end">
-            <button type="submit" class="bg-secondary hover:bg-sky-600 text-white font-bold px-6 py-3 rounded-xl text-sm inline-flex items-center gap-2 shadow">
-              <span class="material-icons-round text-base">save</span> Simpan Perubahan Sambutan
-            </button>
-          </div>
-        </form>
-      `;
-    }
     function renderAdminEksporTab() {
       return `
         <div class="grid md:grid-cols-2 gap-6">
